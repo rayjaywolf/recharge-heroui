@@ -1,5 +1,23 @@
 import { validateProviderCredentials } from "./env-validation";
 
+/**
+ * Add A1Topup credentials to a request URL.
+ *
+ * Prefers the API token (`token=`), which A1Topup recommends instead of
+ * `username` + `pwd`. Falls back to username/password only while
+ * A1TOPUP_API_TOKEN is unset, so deploys keep working during the switch.
+ */
+export function appendA1TopupAuth(url: URL): URL {
+  const token = process.env.A1TOPUP_API_TOKEN?.trim();
+  if (token) {
+    url.searchParams.append("token", token);
+  } else {
+    url.searchParams.append("username", process.env.A1TOPUP_USERNAME || "");
+    url.searchParams.append("pwd", process.env.A1TOPUP_PASSWORD || "");
+  }
+  return url;
+}
+
 export type A1TopupStatusResponse = {
   status?: string;
   txid?: string;
@@ -96,8 +114,7 @@ export async function checkA1TopupStatus(
   validateProviderCredentials("A1TOPUP");
 
   const statusUrl = new URL("https://business.a1topup.com/recharge/status");
-  statusUrl.searchParams.append("username", process.env.A1TOPUP_USERNAME || "");
-  statusUrl.searchParams.append("pwd", process.env.A1TOPUP_PASSWORD || "");
+  appendA1TopupAuth(statusUrl);
   statusUrl.searchParams.append("orderid", orderId);
   statusUrl.searchParams.append("format", "json");
 

@@ -15,8 +15,9 @@ const ENV_VARS: EnvVarConfig[] = [
   { name: 'BETTER_AUTH_URL', required: false, description: 'Base URL for Better Auth' },
   
   // Provider APIs
-  { name: 'A1TOPUP_USERNAME', required: false, description: 'A1TopUp API username' },
-  { name: 'A1TOPUP_PASSWORD', required: false, description: 'A1TopUp API password' },
+  { name: 'A1TOPUP_API_TOKEN', required: false, description: 'A1TopUp API token (preferred over username/password)' },
+  { name: 'A1TOPUP_USERNAME', required: false, description: 'A1TopUp API username (legacy; unused when A1TOPUP_API_TOKEN is set)' },
+  { name: 'A1TOPUP_PASSWORD', required: false, description: 'A1TopUp API password (legacy; unused when A1TOPUP_API_TOKEN is set)' },
   { name: 'REALROBO_API_TOKEN', required: false, description: 'RealRobo API token' },
   {
     name: 'REALROBO_AMAZON_LAPU_ID',
@@ -82,6 +83,13 @@ export function validateEnvironmentVariables(): void {
   }
 }
 
+function hasA1TopupCredentials(): boolean {
+  return Boolean(
+    process.env.A1TOPUP_API_TOKEN?.trim() ||
+      (process.env.A1TOPUP_USERNAME && process.env.A1TOPUP_PASSWORD),
+  );
+}
+
 export type LiveProvider = 'A1TOPUP' | 'REALROBO' | 'JIOPOSLITE' | 'MROBOTICS' | 'ROBOTICEXCHANGE';
 
 export function validateProviderCredentials(
@@ -93,8 +101,8 @@ export function validateProviderCredentials(
 
   switch (provider) {
     case 'A1TOPUP':
-      if (!process.env.A1TOPUP_USERNAME || !process.env.A1TOPUP_PASSWORD) {
-        throw new Error('A1TopUp credentials not configured. Set A1TOPUP_USERNAME and A1TOPUP_PASSWORD environment variables.');
+      if (!hasA1TopupCredentials()) {
+        throw new Error('A1TopUp credentials not configured. Set A1TOPUP_API_TOKEN (or legacy A1TOPUP_USERNAME and A1TOPUP_PASSWORD).');
       }
       break;
     case 'REALROBO':
@@ -123,7 +131,7 @@ export function validateProviderCredentials(
 export function getAvailableProviders(): LiveProvider[] {
   const providers: LiveProvider[] = [];
   
-  if (process.env.A1TOPUP_USERNAME && process.env.A1TOPUP_PASSWORD) {
+  if (hasA1TopupCredentials()) {
     providers.push('A1TOPUP');
   }
   

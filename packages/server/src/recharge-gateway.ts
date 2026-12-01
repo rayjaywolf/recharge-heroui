@@ -1,5 +1,5 @@
 import type { RechargeProviderId } from "@repo/shared/recharge-providers";
-import { mapA1CircleCode, mapA1OperatorCode } from "./a1topup";
+import { appendA1TopupAuth, mapA1CircleCode, mapA1OperatorCode } from "./a1topup";
 import { performJioPosLiteRecharge } from "./jioposlite";
 import { performMRoboticsRecharge } from "./mrobotics";
 import { performRealRoboRecharge } from "./realrobo";
@@ -79,8 +79,7 @@ export async function callRechargeProvider(
   }
 
   const apiUrl = new URL("https://business.a1topup.com/recharge/api");
-  apiUrl.searchParams.append("username", process.env.A1TOPUP_USERNAME || "");
-  apiUrl.searchParams.append("pwd", process.env.A1TOPUP_PASSWORD || "");
+  appendA1TopupAuth(apiUrl);
   apiUrl.searchParams.append("number", phone);
   apiUrl.searchParams.append("operatorcode", mapA1OperatorCode(operator));
   if (circleCode) {

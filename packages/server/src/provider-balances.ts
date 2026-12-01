@@ -1,4 +1,5 @@
 import { PROVIDER_LABELS, type RechargeProvider } from "@repo/shared/recharge-config";
+import { appendA1TopupAuth } from "./a1topup";
 import {
   getAvailableProviders,
   type LiveProvider,
@@ -32,8 +33,7 @@ async function fetchA1TopUpBalance(): Promise<number> {
   validateProviderCredentials("A1TOPUP");
 
   const balanceUrl = new URL("https://business.a1topup.com/recharge/balance");
-  balanceUrl.searchParams.append("username", process.env.A1TOPUP_USERNAME || "");
-  balanceUrl.searchParams.append("pwd", process.env.A1TOPUP_PASSWORD || "");
+  appendA1TopupAuth(balanceUrl);
   balanceUrl.searchParams.append("format", "json");
 
   const response = await fetch(balanceUrl.toString(), {
