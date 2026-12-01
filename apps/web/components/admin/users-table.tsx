@@ -6,7 +6,6 @@ import { useRouter } from "next/navigation";
 import {
   AlertDialog,
   Button,
-  Chip,
   Description,
   Label,
   ListBox,
@@ -23,9 +22,14 @@ import {
   AdminTableEmpty,
 } from "@/components/admin/admin-table-card";
 import { Money } from "@/components/money";
+import { AccountStatusChip } from "@/components/status-chip";
 import { UserAvatar } from "@/components/user-avatar";
 import { apiFetch } from "@/lib/api-client";
 import { getDisplayEmail, getDisplayPhone } from "@/lib/phone";
+import {
+  accountSuspensionToggleTarget,
+  type AccountStatus,
+} from "@repo/shared/status-machines";
 
 export type AdminUserRow = {
   id: string;
@@ -37,7 +41,7 @@ export type AdminUserRow = {
   whatsappNumber: string | null;
   role: string;
   balance: number;
-  accountStatus: "PENDING" | "APPROVED" | "REJECTED" | "SUSPENDED";
+  accountStatus: AccountStatus;
   createdAt: string;
   distributorId: string | null;
   distributor: { name: string } | null;
@@ -110,21 +114,30 @@ export function UsersTable({
         body: JSON.stringify({ userId: target.id }),
       });
 
-      if (!res.ok) throw new Error("Failed to toggle status");
+      const body = (await res.json().catch(() => null)) as
+        | { error?: string; accountStatus?: AccountStatus }
+        | null;
+      if (!res.ok) throw new Error(body?.error ?? "Failed to update access status.");
 
+      // Trust the server's resulting status rather than re-deriving it here.
       const nextStatus =
-        target.accountStatus === "SUSPENDED" ? "APPROVED" : "SUSPENDED";
-      setData((prev) =>
-        prev.map((r) =>
-          r.id === target.id ? { ...r, accountStatus: nextStatus } : r
-        )
-      );
-      toast(target.accountStatus === "SUSPENDED" ? "User restored." : "User suspended.", {
+        body?.accountStatus ?? accountSuspensionToggleTarget(target.accountStatus);
+      if (nextStatus) {
+        setData((prev) =>
+          prev.map((r) =>
+            r.id === target.id ? { ...r, accountStatus: nextStatus } : r
+          )
+        );
+      }
+      toast(nextStatus === "SUSPENDED" ? "User suspended." : "User restored.", {
         variant: "success",
       });
       router.refresh();
-    } catch {
-      toast("Failed to update access status.", { variant: "danger" });
+    } catch (error) {
+      toast(
+        error instanceof Error ? error.message : "Failed to update access status.",
+        { variant: "danger" },
+      );
     } finally {
       setBusyId(null);
     }
@@ -283,13 +296,7 @@ export function UsersTable({
                         {user._count.transactions} total
                       </Table.Cell>
                       <Table.Cell>
-                        <Chip
-                          color={user.accountStatus === "SUSPENDED" ? "danger" : "success"}
-                          size="sm"
-                          variant="soft"
-                        >
-                          {user.accountStatus === "SUSPENDED" ? "Suspended" : "Active"}
-                        </Chip>
+                        <AccountStatusChip status={user.accountStatus} />
                       </Table.Cell>
                       <Table.Cell
                         className="[&:has(button)]:cursor-default"
@@ -305,6 +312,8 @@ export function UsersTable({
                             <Settings className="size-3.5" aria-hidden />
                             Config
                           </Button>
+                          {user.role === "RETAILER" &&
+                          accountSuspensionToggleTarget(user.accountStatus) ? (
                           <Button
                             isDisabled={isBusy}
                             size="sm"
@@ -327,6 +336,7 @@ export function UsersTable({
                               </>
                             )}
                           </Button>
+                          ) : null}
                         </div>
                       </Table.Cell>
                     </Table.Row>

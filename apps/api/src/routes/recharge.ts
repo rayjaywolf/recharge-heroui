@@ -15,8 +15,7 @@ import {
   validatePhoneNumber,
 } from "@repo/shared/phone";
 import { validateMpin } from "@repo/shared/mpin";
-import { decrementBalance, incrementBalance } from "@repo/server/db-utils";
-import { creditAdminCommission } from "@repo/server/user-earnings";
+import { decrementBalance } from "@repo/server/db-utils";
 import { resolveCommissionAmountsForUser } from "@repo/server/commission-margins";
 import { resolveDateRange } from "@repo/server/date-range";
 import {
@@ -34,6 +33,7 @@ import {
   type ParsedRechargeResponse,
 } from "@repo/server/recharge-gateway";
 import {
+  applyRechargeSettlement,
   settlePendingTransaction,
   syncPendingRechargeTransactionsForUser,
 } from "@repo/server/pending-recharge-sync";
@@ -699,31 +699,34 @@ rechargeRoutes.post("/api/recharge", requireSession, async (c) => {
 
     const finalStatus = parsed.finalStatus;
     const apiReferenceId = parsed.apiReferenceId;
-    const shouldRefund = parsed.shouldRefund;
 
     const updatedTransaction = await db.transaction(async (tx) => {
-      const [t] = await tx
-        .update(transaction)
-        .set({
-          status: finalStatus,
-          provider: usedProvider,
-          apiMessage,
-          apiReferenceId,
-          ...(finalStatus === "SUCCESS"
-            ? {
+      const t =
+        finalStatus === "PENDING"
+          ? (
+              await tx
+                .update(transaction)
+                .set({ provider: usedProvider, apiMessage, apiReferenceId })
+                .where(
+                  and(
+                    eq(transaction.id, result.transaction.id),
+                    eq(transaction.status, "PENDING"),
+                  ),
+                )
+                .returning()
+            )[0]
+          : await applyRechargeSettlement(tx, {
+              tx: result.transaction,
+              parsed: { ...parsed, apiMessage },
+              finalStatus,
+              distributorId: result.distributorId,
+              commissions: {
                 retailerCommission: rCommission,
                 distributorCommission,
                 adminCommission,
-              }
-            : {}),
-        })
-        .where(
-          and(
-            eq(transaction.id, result.transaction.id),
-            eq(transaction.status, "PENDING"),
-          ),
-        )
-        .returning();
+              },
+              extra: { provider: usedProvider },
+            });
 
       if (!t) {
         const [latest] = await tx
@@ -738,35 +741,6 @@ rechargeRoutes.post("/api/recharge", requireSession, async (c) => {
             "Transaction status changed concurrently. Please refresh transaction status.",
           concurrentUpdate: true,
         };
-      }
-
-      if (shouldRefund) {
-        await tx
-          .update(user)
-          .set(incrementBalance(amount))
-          .where(eq(user.id, session.user.id));
-      }
-
-      if (finalStatus === "SUCCESS") {
-        if (rCommission > 0) {
-          await tx
-            .update(user)
-            .set({ earnings: sql`${user.earnings} + ${rCommission}` })
-            .where(eq(user.id, session.user.id));
-        }
-
-        if (distributorCommission > 0 && result.distributorId) {
-          await tx
-            .update(user)
-            .set({
-              earnings: sql`${user.earnings} + ${distributorCommission}`,
-            })
-            .where(eq(user.id, result.distributorId));
-        }
-
-        if (adminCommission > 0) {
-          await creditAdminCommission(tx, adminCommission);
-        }
       }
 
       return { transaction: t, status: finalStatus, message: apiMessage };

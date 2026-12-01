@@ -12,7 +12,8 @@
     "./mpin": "./src/mpin.ts",
     "./notification-href": "./src/notification-href.ts",
     "./planapi-mapping": "./src/planapi-mapping.ts",
-    "./recharge-plans": "./src/recharge-plans.ts"
+    "./recharge-plans": "./src/recharge-plans.ts",
+    "./status-machines": "./src/status-machines.ts"
   },
   "devDependencies": {
     "typescript": "^5"

@@ -10,6 +10,7 @@ import {
   AdminTableEmpty,
 } from "@/components/admin/admin-table-card";
 import { Money, TabularNumber } from "@/components/money";
+import { AccountStatusChip } from "@/components/status-chip";
 import type { UserReportRow } from "@/lib/user-report";
 import { getDisplayEmail, getDisplayPhone } from "@/lib/phone";
 import { exportUserReport } from "@/lib/excel-export";
@@ -148,7 +149,7 @@ export function UserReportTable({
                     </Table.Cell>
                     <Table.Cell>
                       {row.pendingCount > 0 ? (
-                        <Chip size="sm" variant="warning">
+                        <Chip color="warning" size="sm" variant="soft">
                           <TabularNumber>{row.pendingCount}</TabularNumber>
                         </Chip>
                       ) : (
@@ -156,23 +157,7 @@ export function UserReportTable({
                       )}
                     </Table.Cell>
                     <Table.Cell>
-                      {row.accountStatus === "SUSPENDED" ? (
-                        <Chip size="sm" variant="danger">
-                          Suspended
-                        </Chip>
-                      ) : row.accountStatus === "PENDING" ? (
-                        <Chip color="warning" size="sm" variant="soft">
-                          Pending
-                        </Chip>
-                      ) : row.accountStatus === "REJECTED" ? (
-                        <Chip size="sm" variant="danger">
-                          Rejected
-                        </Chip>
-                      ) : (
-                        <Chip color="success" size="sm" variant="soft">
-                          Active
-                        </Chip>
-                      )}
+                      <AccountStatusChip status={row.accountStatus} />
                     </Table.Cell>
                   </Table.Row>
                 ))}

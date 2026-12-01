@@ -12,7 +12,6 @@ import {
   user,
   type Provider,
   type Role,
-  type TxStatus,
 } from "@repo/db";
 import { decrementBalance, incrementBalance } from "@repo/server/db-utils";
 import {
@@ -52,6 +51,13 @@ import {
   syncPendingJioPosLiteTransactionsForUser,
 } from "@repo/server/pending-recharge-sync";
 import { parseRechargeProviderResponse } from "@repo/server/recharge-gateway";
+import {
+  accountSuspensionToggleTarget,
+  canTransitionAccount,
+  isTxRefunded,
+  isTxStatus,
+  TX_MANUAL_MESSAGE_PREFIX,
+} from "@repo/shared/status-machines";
 import {
   assertProvider,
   BACKUP_NONE,
@@ -233,11 +239,10 @@ adminRoutes.patch("/api/admin/transactions/:id/manual-status", requireAdmin, asy
   try {
     const id = c.req.param("id");
     const body = await c.req.json();
-    const status = String(body?.status ?? "") as TxStatus;
+    const status = body?.status;
     const message = String(body?.message ?? "").trim();
 
-    const allowedStatuses: TxStatus[] = ["PENDING", "SUCCESS", "FAILED", "REFUNDED"];
-    if (!allowedStatuses.includes(status)) {
+    if (!isTxStatus(status)) {
       return c.json({ error: "Invalid status." }, 400);
     }
     if (!message) {
@@ -301,21 +306,9 @@ adminRoutes.patch("/api/admin/transactions/:id/manual-status", requireAdmin, asy
     const toFailedLike = to === "FAILED" || to === "REFUNDED";
     const fromFailedLike = from === "FAILED" || from === "REFUNDED";
 
-    const previousApiMessage = (found.apiMessage ?? "").toUpperCase();
-    const wasManualNoRefund = previousApiMessage.startsWith(
-      "[MANUAL_STATUS_NO_REFUND]",
-    );
-    const wasManualRefunded = previousApiMessage.startsWith(
-      "[MANUAL_STATUS_REFUNDED]",
-    );
-
-    // Automatic refund detection for FAILED:
-    // - REFUNDED is always considered refunded.
-    // - FAILED from normal gateway flow is treated as refunded by default.
-    // - FAILED manually set as no-refund is honored via message marker.
-    const isRefundedOnFrom =
-      from === "REFUNDED" ||
-      (from === "FAILED" && (wasManualRefunded || !wasManualNoRefund));
+    // Whether the wallet currently holds the refund, and whether it should
+    // after this change. The difference decides refund / reversal below.
+    const isRefundedOnFrom = isTxRefunded(from, found.apiMessage);
     const shouldRefundOnTo = toFailedLike;
 
     const [updated] = await db.transaction(async (tx) => {
@@ -324,8 +317,8 @@ adminRoutes.patch("/api/admin/transactions/:id/manual-status", requireAdmin, asy
         .set({
           status: to,
           apiMessage: toFailedLike
-            ? `[MANUAL_STATUS_REFUNDED] ${message}`
-            : `[MANUAL_STATUS] ${message}`,
+            ? `${TX_MANUAL_MESSAGE_PREFIX.refunded} ${message}`
+            : `${TX_MANUAL_MESSAGE_PREFIX.manual} ${message}`,
           retailerCommission: toSuccess ? nextRetailerCommission : 0,
           distributorCommission: toSuccess ? nextDistributorCommission : 0,
           adminCommission: toSuccess ? nextAdminCommission : 0,
@@ -619,6 +612,20 @@ adminRoutes.post(
       }
 
       const result = await db.transaction(async (tx) => {
+        // Claim PENDING -> APPROVED first so a concurrent approve/reject loses
+        // the race and rolls back before the wallet is credited.
+        const [updatedRequest] = await tx
+          .update(fundRequest)
+          .set({ status: "APPROVED" })
+          .where(
+            and(eq(fundRequest.id, requestId), eq(fundRequest.status, "PENDING")),
+          )
+          .returning();
+
+        if (!updatedRequest) {
+          throw new Error("FUND_REQUEST_NOT_PENDING");
+        }
+
         const [updatedRetailer] = await tx
           .update(user)
           .set(incrementBalance(request.amount))
@@ -641,12 +648,6 @@ adminRoutes.post(
           openingBalance: updatedRetailer.balance - request.amount,
           closingBalance: updatedRetailer.balance,
         });
-
-        const [updatedRequest] = await tx
-          .update(fundRequest)
-          .set({ status: "APPROVED" })
-          .where(eq(fundRequest.id, requestId))
-          .returning();
 
         return { updatedRetailer, updatedRequest, retTxId };
       });
@@ -672,6 +673,9 @@ adminRoutes.post(
         },
       });
     } catch (error) {
+      if (error instanceof Error && error.message === "FUND_REQUEST_NOT_PENDING") {
+        return c.json({ error: "Fund request is no longer pending." }, 409);
+      }
       console.error("Approve admin fund request error:", error);
       return c.json({ error: "Internal server error" }, 500);
     }
@@ -709,8 +713,14 @@ adminRoutes.post(
       const [updated] = await db
         .update(fundRequest)
         .set({ status: "REJECTED" })
-        .where(eq(fundRequest.id, requestId))
+        .where(
+          and(eq(fundRequest.id, requestId), eq(fundRequest.status, "PENDING")),
+        )
         .returning();
+
+      if (!updated) {
+        return c.json({ error: "Fund request is no longer pending." }, 409);
+      }
 
       await markNotificationsReadForEntity({
         type: "FUND_REQUEST_PENDING",
@@ -764,14 +774,30 @@ adminRoutes.post("/api/admin/retailer/toggle-status", requireAdmin, async (c) =>
       return c.json({ error: "Rejected retailers cannot be restored from here." }, 400);
     }
 
-    const newStatus =
-      targetUser.accountStatus === "SUSPENDED" ? "APPROVED" : "SUSPENDED";
+    const newStatus = accountSuspensionToggleTarget(targetUser.accountStatus);
+    if (!newStatus) {
+      // PENDING: suspending then restoring would bypass approval (MPIN reset,
+      // approval notifications), so the toggle only applies once approved.
+      return c.json(
+        { error: "Approve or reject this retailer before changing access." },
+        409,
+      );
+    }
 
     const [updatedUser] = await db
       .update(user)
       .set({ accountStatus: newStatus })
-      .where(eq(user.id, userId))
+      .where(
+        and(eq(user.id, userId), eq(user.accountStatus, targetUser.accountStatus)),
+      )
       .returning({ name: user.name, accountStatus: user.accountStatus });
+
+    if (!updatedUser) {
+      return c.json(
+        { error: "Account status changed concurrently. Please refresh." },
+        409,
+      );
+    }
 
     if (targetUser.distributorId) {
       if (newStatus === "SUSPENDED") {
@@ -831,18 +857,18 @@ adminRoutes.post("/api/admin/users/approve", requireAdmin, async (c) => {
     if (target.accountStatus === "APPROVED") {
       return c.json({ error: "User is already approved." }, 409);
     }
-    if (target.accountStatus === "REJECTED") {
+    if (!canTransitionAccount(target.accountStatus, "APPROVED")) {
       return c.json({ error: "Rejected users cannot be approved directly." }, 409);
     }
 
     const [updatedUser] = await db
       .update(user)
       .set({ accountStatus: "APPROVED", mpinMustReset: true })
-      .where(eq(user.id, userId))
+      .where(and(eq(user.id, userId), eq(user.accountStatus, target.accountStatus)))
       .returning({ name: user.name });
 
     if (!updatedUser) {
-      return c.json({ error: "User not found" }, 404);
+      return c.json({ error: "Account status changed concurrently. Please refresh." }, 409);
     }
 
     await markNotificationsReadForEntity({
@@ -892,18 +918,18 @@ adminRoutes.post("/api/admin/users/reject", requireAdmin, async (c) => {
     if (target.role !== "RETAILER") {
       return c.json({ error: "Only retailers can be rejected here." }, 400);
     }
-    if (target.accountStatus === "REJECTED") {
+    if (!canTransitionAccount(target.accountStatus, "REJECTED")) {
       return c.json({ error: "User is already rejected." }, 409);
     }
 
     const [updatedUser] = await db
       .update(user)
       .set({ accountStatus: "REJECTED" })
-      .where(eq(user.id, userId))
+      .where(and(eq(user.id, userId), eq(user.accountStatus, target.accountStatus)))
       .returning({ name: user.name });
 
     if (!updatedUser) {
-      return c.json({ error: "User not found" }, 404);
+      return c.json({ error: "Account status changed concurrently. Please refresh." }, 409);
     }
 
     await markNotificationsReadForEntity({
@@ -1060,7 +1086,7 @@ adminRoutes.patch("/api/admin/disputes/:id/resolve", requireAdmin, async (c) => 
           ),
         );
 
-      return tx
+      const rows = await tx
         .update(dispute)
         .set({
           status: "RESOLVED",
@@ -1068,13 +1094,17 @@ adminRoutes.patch("/api/admin/disputes/:id/resolve", requireAdmin, async (c) => 
           resolvedBy: adminUser.id,
           resolvedAt: new Date(),
         })
-        .where(eq(dispute.id, disputeId))
+        .where(and(eq(dispute.id, disputeId), eq(dispute.status, "PENDING")))
         .returning({
           id: dispute.id,
           status: dispute.status,
           adminNote: dispute.adminNote,
           resolvedAt: dispute.resolvedAt,
         });
+
+      // Resolved concurrently: roll back the cleanup and skip re-notifying.
+      if (rows.length === 0) throw new Error("DISPUTE_NOT_PENDING");
+      return rows;
     });
 
     await markNotificationsReadForEntity({
@@ -1135,6 +1165,9 @@ adminRoutes.patch("/api/admin/disputes/:id/resolve", requireAdmin, async (c) => 
       },
     });
   } catch (error) {
+    if (error instanceof Error && error.message === "DISPUTE_NOT_PENDING") {
+      return c.json({ error: "Dispute is already resolved." }, 409);
+    }
     console.error("Resolve dispute error:", error);
     return c.json({ error: "Internal server error" }, 500);
   }

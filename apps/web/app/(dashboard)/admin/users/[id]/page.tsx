@@ -23,6 +23,8 @@ import {
 import { Money } from "@/components/money";
 import { StatCard } from "@/components/admin/stat-card";
 import { TransactionStatusChip } from "@/components/admin/transaction-status-chip";
+import { AccountStatusChip } from "@/components/status-chip";
+import { ACCOUNT_STATUS_META } from "@repo/shared/status-machines";
 import { formatInr } from "@/lib/format-money";
 import { getDisplayEmail, getDisplayPhone } from "@/lib/phone";
 import { formatRechargeProvider } from "@/lib/recharge-provider";
@@ -72,20 +74,7 @@ export default async function AdminUserDetailPage({
   const allTimeVolume = Number(volumeRow?.total ?? 0);
   const transactionCount = txCountRow?.total ?? 0;
 
-  const accountStatusLabel =
-    found.accountStatus === "SUSPENDED"
-      ? "Suspended"
-      : found.accountStatus === "PENDING"
-        ? "Pending"
-        : found.accountStatus === "REJECTED"
-          ? "Rejected"
-          : "Active";
-  const accountStatusColor =
-    found.accountStatus === "SUSPENDED" || found.accountStatus === "REJECTED"
-      ? "danger"
-      : found.accountStatus === "PENDING"
-        ? "warning"
-        : "success";
+  const accountStatusMeta = ACCOUNT_STATUS_META[found.accountStatus];
 
   const contactPhone = getDisplayPhone(found);
   const contactEmail = getDisplayEmail(found.email);
@@ -165,9 +154,7 @@ export default async function AdminUserDetailPage({
           <Chip size="sm" variant="secondary">
             {found.role}
           </Chip>
-          <Chip color={accountStatusColor} size="sm" variant="soft">
-            {accountStatusLabel}
-          </Chip>
+          <AccountStatusChip status={found.accountStatus} />
         </div>
         <p className="mt-1 text-sm text-muted">
           Account overview and recent activity.
@@ -203,14 +190,16 @@ export default async function AdminUserDetailPage({
         ) : (
           <StatCard
             description={
-              found.accountStatus === "SUSPENDED"
-                ? "Access blocked"
-                : "Account in good standing"
+              found.accountStatus === "APPROVED"
+                ? "Account in good standing"
+                : found.accountStatus === "PENDING"
+                  ? "Awaiting approval"
+                  : "Access blocked"
             }
-            highlight={found.accountStatus === "SUSPENDED" ? "danger" : "default"}
+            highlight={accountStatusMeta.tone === "danger" ? "danger" : "default"}
             icon={ShieldAlert}
             title="Status"
-            value={found.accountStatus === "SUSPENDED" ? "Suspended" : "Active"}
+            value={accountStatusMeta.label}
           />
         )}
       </div>

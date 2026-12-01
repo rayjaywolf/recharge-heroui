@@ -36,6 +36,86 @@ export type SyncPendingRealRoboResult = SyncPendingResult;
 
 type PendingTransaction = typeof transaction.$inferSelect;
 
+type DbClient = Pick<typeof db, "select" | "update" | "delete" | "insert" | "transaction">;
+
+export type RechargeCommissions = {
+  retailerCommission: number;
+  distributorCommission: number;
+  adminCommission: number;
+};
+
+/**
+ * The single PENDING -> SUCCESS | FAILED transition for a recharge, shared by
+ * the initial recharge request and by polling / provider callbacks.
+ *
+ * Must run inside a DB transaction. The status flip is conditional on PENDING,
+ * so only one caller ever applies the side-effects:
+ *   - SUCCESS: credit retailer / distributor / admin commissions.
+ *   - FAILED + refund: return the amount to the wallet and record the ledger
+ *     closing balance as the opening balance (the debit did not stick).
+ *
+ * Returns the settled row, or null if the row was no longer PENDING.
+ */
+export async function applyRechargeSettlement(
+  dbTx: DbClient,
+  params: {
+    tx: Pick<PendingTransaction, "id" | "userId" | "amount" | "openingBalance">;
+    parsed: Pick<ParsedRechargeResponse, "finalStatus" | "apiMessage" | "apiReferenceId" | "shouldRefund">;
+    finalStatus: "SUCCESS" | "FAILED";
+    distributorId: string | null;
+    commissions: RechargeCommissions;
+    /** Extra columns to write with the transition (e.g. the provider used). */
+    extra?: Partial<Pick<PendingTransaction, "provider">>;
+  },
+): Promise<PendingTransaction | null> {
+  const { tx, parsed, finalStatus, distributorId, commissions, extra } = params;
+  const refund = finalStatus === "FAILED" && parsed.shouldRefund;
+
+  const [settled] = await dbTx
+    .update(transaction)
+    .set({
+      ...extra,
+      status: finalStatus,
+      apiMessage: parsed.apiMessage,
+      apiReferenceId: parsed.apiReferenceId,
+      ...(finalStatus === "SUCCESS" ? commissions : {}),
+      ...(refund ? { closingBalance: tx.openingBalance } : {}),
+    })
+    .where(and(eq(transaction.id, tx.id), eq(transaction.status, "PENDING")))
+    .returning();
+
+  if (!settled) return null;
+
+  if (refund) {
+    await dbTx
+      .update(user)
+      .set(incrementBalance(tx.amount))
+      .where(eq(user.id, tx.userId));
+  }
+
+  if (finalStatus === "SUCCESS") {
+    if (commissions.retailerCommission > 0) {
+      await dbTx
+        .update(user)
+        .set({ earnings: sql`${user.earnings} + ${commissions.retailerCommission}` })
+        .where(eq(user.id, tx.userId));
+    }
+
+    if (commissions.distributorCommission > 0 && distributorId) {
+      await dbTx
+        .update(user)
+        .set({ earnings: sql`${user.earnings} + ${commissions.distributorCommission}` })
+        .where(eq(user.id, distributorId));
+    }
+
+    if (commissions.adminCommission > 0) {
+      await creditAdminCommission(dbTx, commissions.adminCommission);
+    }
+  }
+
+  return settled;
+}
+
 export async function settlePendingTransaction(
   tx: PendingTransaction,
   parsed: ParsedRechargeResponse,
@@ -74,11 +154,7 @@ export async function settlePendingTransaction(
     .where(eq(user.id, tx.userId))
     .limit(1);
 
-  const {
-    retailerCommission: rCommission,
-    adminCommission,
-    distributorCommission,
-  } = await resolveCommissionAmountsForUser(db, {
+  const commissions = await resolveCommissionAmountsForUser(db, {
     userId: tx.userId,
     operator: tx.operator,
     amount: tx.amount,
@@ -86,86 +162,36 @@ export async function settlePendingTransaction(
     distributorId: txUser?.distributorId ?? null,
   });
 
-  const settled = await db.transaction(async (dbTx) => {
-    const [settled] = await dbTx
-      .update(transaction)
-      .set({
-        status: parsed.finalStatus,
-        apiMessage: parsed.apiMessage,
-        apiReferenceId: parsed.apiReferenceId,
-        ...(parsed.finalStatus === "SUCCESS"
-          ? {
-              retailerCommission: rCommission,
-              distributorCommission,
-              adminCommission,
-            }
-          : {}),
-        ...(parsed.finalStatus === "FAILED" && parsed.shouldRefund
-          ? {
-              closingBalance: tx.openingBalance,
-            }
-          : {}),
-      })
-      .where(and(eq(transaction.id, tx.id), eq(transaction.status, "PENDING")))
-      .returning({ id: transaction.id });
-
-    if (!settled) {
-      return false;
-    }
-
-    if (parsed.shouldRefund && parsed.finalStatus === "FAILED") {
-      await dbTx
-        .update(user)
-        .set(incrementBalance(tx.amount))
-        .where(eq(user.id, tx.userId));
-    }
-
-    if (parsed.finalStatus === "SUCCESS") {
-      if (rCommission > 0) {
-        await dbTx
-          .update(user)
-          .set({ earnings: sql`${user.earnings} + ${rCommission}` })
-          .where(eq(user.id, tx.userId));
-      }
-
-      if (distributorCommission > 0 && txUser?.distributorId) {
-        await dbTx
-          .update(user)
-          .set({
-            earnings: sql`${user.earnings} + ${distributorCommission}`,
-          })
-          .where(eq(user.id, txUser.distributorId));
-      }
-
-      if (adminCommission > 0) {
-        await creditAdminCommission(dbTx, adminCommission);
-      }
-    }
-    return true;
-  });
+  const finalStatus = parsed.finalStatus;
+  const settled = await db.transaction(async (dbTx) =>
+    applyRechargeSettlement(dbTx, {
+      tx,
+      parsed,
+      finalStatus,
+      distributorId: txUser?.distributorId ?? null,
+      commissions: {
+        retailerCommission: commissions.retailerCommission,
+        distributorCommission: commissions.distributorCommission,
+        adminCommission: commissions.adminCommission,
+      },
+    }),
+  );
 
   if (settled && txUser) {
-    const finalStatus = parsed.finalStatus;
-    if (
-      finalStatus === "SUCCESS" ||
-      finalStatus === "FAILED" ||
-      finalStatus === "REFUNDED"
-    ) {
-      await notifyDistributorRechargeSettled({
-        transactionId: tx.id,
-        operator: tx.operator,
-        amount: tx.amount,
-        targetPhone: tx.targetPhone,
-        actorName: txUser.name,
-        actorRole: txUser.role,
-        userId: tx.userId,
-        distributorId: txUser.distributorId,
-        outcome: resolveRechargeSettlementOutcome({
-          status: finalStatus,
-          refunded: parsed.shouldRefund && finalStatus === "FAILED",
-        }),
-      });
-    }
+    await notifyDistributorRechargeSettled({
+      transactionId: tx.id,
+      operator: tx.operator,
+      amount: tx.amount,
+      targetPhone: tx.targetPhone,
+      actorName: txUser.name,
+      actorRole: txUser.role,
+      userId: tx.userId,
+      distributorId: txUser.distributorId,
+      outcome: resolveRechargeSettlementOutcome({
+        status: finalStatus,
+        refunded: parsed.shouldRefund && finalStatus === "FAILED",
+      }),
+    });
   }
 
   return settled ? "updated" : "unchanged";

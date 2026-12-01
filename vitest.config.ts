@@ -37,6 +37,10 @@ export default defineConfig({
         import.meta.dirname,
         "packages/shared/src/email.ts",
       ),
+      "@repo/shared/status-machines": path.resolve(
+        import.meta.dirname,
+        "packages/shared/src/status-machines.ts",
+      ),
       "@repo/shared/phone": path.resolve(
         import.meta.dirname,
         "packages/shared/src/phone.ts",

@@ -394,6 +394,20 @@ distributorRoutes.post(
       }
 
       const result = await db.transaction(async (tx) => {
+        // Claim PENDING -> APPROVED first so a concurrent approve/reject loses
+        // the race and rolls back before any money moves.
+        const [updatedRequest] = await tx
+          .update(fundRequest)
+          .set({ status: "APPROVED" })
+          .where(
+            and(eq(fundRequest.id, requestId), eq(fundRequest.status, "PENDING")),
+          )
+          .returning();
+
+        if (!updatedRequest) {
+          throw new Error("FUND_REQUEST_NOT_PENDING");
+        }
+
         const [updatedDistributor] = await tx
           .update(user)
           .set(decrementBalance(request.amount))
@@ -429,7 +443,7 @@ distributorRoutes.post(
           amount: request.amount,
           status: "SUCCESS",
           apiMessage: transferMessage,
-          openingBalance: distributorUser.balance,
+          openingBalance: updatedDistributor.balance + request.amount,
           closingBalance: updatedDistributor.balance,
         });
 
@@ -446,12 +460,6 @@ distributorRoutes.post(
           openingBalance: updatedRetailer.balance - request.amount,
           closingBalance: updatedRetailer.balance,
         });
-
-        const [updatedRequest] = await tx
-          .update(fundRequest)
-          .set({ status: "APPROVED" })
-          .where(eq(fundRequest.id, requestId))
-          .returning();
 
         return { updatedDistributor, updatedRetailer, updatedRequest, retTxId };
       });
@@ -480,6 +488,9 @@ distributorRoutes.post(
     } catch (error) {
       if (error instanceof Error && error.message === "INSUFFICIENT_BALANCE") {
         return c.json({ error: "Insufficient wallet balance." }, 400);
+      }
+      if (error instanceof Error && error.message === "FUND_REQUEST_NOT_PENDING") {
+        return c.json({ error: "Fund request is no longer pending." }, 409);
       }
       console.error("Approve fund request error:", error);
       return c.json({ error: "Internal server error" }, 500);
@@ -519,8 +530,14 @@ distributorRoutes.post(
       const [updated] = await db
         .update(fundRequest)
         .set({ status: "REJECTED" })
-        .where(eq(fundRequest.id, requestId))
+        .where(
+          and(eq(fundRequest.id, requestId), eq(fundRequest.status, "PENDING")),
+        )
         .returning();
+
+      if (!updated) {
+        return c.json({ error: "Fund request is no longer pending." }, 409);
+      }
 
       await markNotificationsReadForEntity({
         type: "FUND_REQUEST_PENDING",
