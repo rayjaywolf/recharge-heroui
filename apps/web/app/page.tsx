@@ -1,28 +1,14 @@
 import Image from "next/image";
-import { eq } from "drizzle-orm";
-import { headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { db, user } from "@repo/db";
 
 import { ButtonLink } from "@/components/button-link";
-import { auth } from "@/lib/auth";
+import { getCurrentUser } from "@/lib/api";
 import { getDashboardPath } from "@/lib/dashboard-path";
 
 export default async function HomePage() {
-  const session = await auth.api.getSession({
-    headers: await headers(),
-  });
-
-  if (session?.user) {
-    const [found] = await db
-      .select({ role: user.role })
-      .from(user)
-      .where(eq(user.id, session.user.id))
-      .limit(1);
-
-    if (found) {
-      redirect(getDashboardPath(found.role));
-    }
+  const found = await getCurrentUser();
+  if (found) {
+    redirect(getDashboardPath(found.role));
   }
 
   return (

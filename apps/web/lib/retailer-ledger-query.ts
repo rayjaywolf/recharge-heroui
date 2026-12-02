@@ -1,30 +1,16 @@
-import {
-  fetchAdminTransactions,
-  type AdminTransactionsSearchParams,
-  type TransactionsSort,
+import { apiGet } from "@/lib/api";
+import type {
+  AdminTransactionsSearchParams,
+  TransactionsPage,
 } from "@/lib/admin-transactions-query";
-import type { AdminTransactionRow } from "@/components/admin/transactions-table";
-import { requireRetailer } from "@/lib/retailer-auth";
-import type { AdminTransactionTypeFilter } from "@/lib/transaction-filters";
+import { toLedgerQueryString } from "@repo/shared/ledger-query-params";
 
+/** The signed-in retailer's transactions. */
 export async function fetchRetailerLedger(
   params: AdminTransactionsSearchParams,
   options?: { paginate?: boolean; exportAll?: boolean },
-): Promise<{
-  rows: AdminTransactionRow[];
-  type: AdminTransactionTypeFilter;
-  status: string;
-  sort: TransactionsSort;
-  totalCount: number;
-  page: number;
-  pageSize: number;
-}> {
-  const retailer = await requireRetailer();
-
-  return fetchAdminTransactions(params, {
-    defaultType: "ALL",
-    userId: retailer.id,
-    paginate: options?.paginate,
-    exportAll: options?.exportAll,
-  });
+): Promise<TransactionsPage> {
+  return apiGet<TransactionsPage>(
+    `/api/web/retailer/ledger${toLedgerQueryString(params, options)}`,
+  );
 }

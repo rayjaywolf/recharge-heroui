@@ -1,41 +1,40 @@
-import { eq } from "drizzle-orm";
-import { headers } from "next/headers";
-import { notFound } from "next/navigation";
 import { Card, Chip } from "@heroui/react";
 import { HandCoins, Users, Wallet } from "lucide-react";
 
-import { db, user } from "@repo/db";
-
-import { auth } from "@/lib/auth";
+import { apiGet } from "@/lib/api";
 import { getDisplayEmail, getDisplayPhone } from "@/lib/phone";
 import { formatInr } from "@/lib/format-money";
 import { ProfileSettingsForm } from "@/components/profile/profile-settings-form";
 import { MpinForm } from "@/components/profile/mpin-form";
 
 export default async function ProfilePage() {
-  const session = await auth.api.getSession({
-    headers: await headers(),
-  });
-
-  if (!session) notFound();
-
-  const found = await db.query.user.findFirst({
-    where: eq(user.id, session.user.id),
-    with: {
-      retailers: { columns: { id: true } },
+  const { user: found } = await apiGet<{
+    user: {
+      id: string;
+      name: string;
+      storeName: string | null;
+      email: string | null;
+      phoneNumber: string | null;
+      whatsappNumber: string | null;
+      role: string;
+      balance: number;
+      earnings: number;
+      accountStatus: string;
+      createdAt: string;
+      address: string | null;
+      state: string | null;
+      pincode: string | null;
+      businessType: string | null;
+      retailers: { id: string }[];
       distributor: {
-        columns: {
-          id: true,
-          name: true,
-          email: true,
-          phoneNumber: true,
-          whatsappNumber: true,
-        },
-      },
-    },
-  });
-
-  if (!found) notFound();
+        id: string;
+        name: string;
+        email: string | null;
+        phoneNumber: string | null;
+        whatsappNumber: string | null;
+      } | null;
+    };
+  }>("/api/web/profile");
 
   const contactEmail = getDisplayEmail(found.email);
   const contactPhone = getDisplayPhone(found);
@@ -43,7 +42,7 @@ export default async function ProfilePage() {
     ? getDisplayPhone(found.distributor)
     : null;
 
-  const memberSince = found.createdAt.toLocaleDateString("en-IN", {
+  const memberSince = new Date(found.createdAt).toLocaleDateString("en-IN", {
     dateStyle: "medium",
   });
 

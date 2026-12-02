@@ -1,25 +1,15 @@
-import { headers } from "next/headers";
-import { redirect } from "next/navigation";
-import { listNotificationsForUser } from "@repo/server/notifications";
-
 import { AdminNotificationsList } from "@/components/admin/admin-notifications-list";
-import { auth } from "@/lib/auth";
+import { apiGet } from "@/lib/api";
 import {
   toNotificationListItems,
   type NotificationListItem,
 } from "@/lib/notifications";
 
 export default async function AdminNotificationsPage() {
-  const session = await auth.api.getSession({
-    headers: await headers(),
-  });
-
-  if (!session) {
-    redirect("/login");
-  }
-
-  const rows = await listNotificationsForUser(session.user.id, 50);
-  const initialItems: NotificationListItem[] = toNotificationListItems(rows);
+  const { notifications } = await apiGet<{
+    notifications: Parameters<typeof toNotificationListItems>[0];
+  }>("/api/notifications?limit=50");
+  const initialItems: NotificationListItem[] = toNotificationListItems(notifications);
 
   return (
     <div className="space-y-6">

@@ -1,6 +1,4 @@
-import { and, desc, eq, inArray } from "drizzle-orm";
 import { Chip, Table } from "@heroui/react";
-import { fundRequest, transaction, user } from "@repo/db";
 
 import {
   AdminTableCard,
@@ -8,17 +6,9 @@ import {
 } from "@/components/admin/admin-table-card";
 import { DistributorFundRequestsTable } from "@/components/distributor/distributor-fund-requests-table";
 import { Money } from "@/components/money";
-import { requireDistributor } from "@/lib/distributor-retailers";
+import { apiGet } from "@/lib/api";
 import { formatEnumLabel, transactionLabel } from "@/lib/transaction-label";
 import { formatTableDateTime } from "@/lib/utils";
-import { db } from "@repo/db";
-
-const WALLET_OPERATORS = [
-  "MANUAL_CREDIT",
-  "MANUAL_DEBIT",
-  "FUNDS_SENT",
-  "FUNDS_RECEIVED",
-] as const;
 
 function statusColor(status: string): "success" | "warning" | "danger" | "default" {
   if (status === "SUCCESS" || status === "APPROVED") return "success";
@@ -44,59 +34,31 @@ function fundRequestSubtitle(
 }
 
 export default async function DistributorFundsPage() {
-  const distributor = await requireDistributor();
-
-  const [pendingRequests, walletTx, fundRequests] = await Promise.all([
-    db
-      .select({
-        id: fundRequest.id,
-        amount: fundRequest.amount,
-        remarks: fundRequest.remarks,
-        createdAt: fundRequest.createdAt,
-        retailerName: user.name,
-      })
-      .from(fundRequest)
-      .innerJoin(user, eq(fundRequest.retailerId, user.id))
-      .where(
-        and(
-          eq(fundRequest.distributorId, distributor.id),
-          eq(fundRequest.status, "PENDING"),
-        ),
-      )
-      .orderBy(desc(fundRequest.createdAt)),
-    db
-      .select({
-        id: transaction.id,
-        amount: transaction.amount,
-        status: transaction.status,
-        operator: transaction.operator,
-        apiMessage: transaction.apiMessage,
-        createdAt: transaction.createdAt,
-      })
-      .from(transaction)
-      .where(
-        and(
-          eq(transaction.userId, distributor.id),
-          inArray(transaction.operator, [...WALLET_OPERATORS]),
-        ),
-      )
-      .orderBy(desc(transaction.createdAt))
-      .limit(50),
-    db
-      .select({
-        id: fundRequest.id,
-        amount: fundRequest.amount,
-        remarks: fundRequest.remarks,
-        status: fundRequest.status,
-        createdAt: fundRequest.createdAt,
-        retailerName: user.name,
-      })
-      .from(fundRequest)
-      .innerJoin(user, eq(fundRequest.retailerId, user.id))
-      .where(eq(fundRequest.distributorId, distributor.id))
-      .orderBy(desc(fundRequest.createdAt))
-      .limit(30),
-  ]);
+  const { pendingRequests, walletTx, fundRequests } = await apiGet<{
+    pendingRequests: {
+      id: string;
+      amount: number;
+      remarks: string | null;
+      createdAt: string;
+      retailerName: string;
+    }[];
+    walletTx: {
+      id: string;
+      amount: number;
+      status: string;
+      operator: string;
+      apiMessage: string | null;
+      createdAt: string;
+    }[];
+    fundRequests: {
+      id: string;
+      amount: number;
+      remarks: string | null;
+      status: string;
+      createdAt: string;
+      retailerName: string;
+    }[];
+  }>("/api/web/distributor/funds");
 
   const history = [
     ...walletTx.map((row) => ({
@@ -106,7 +68,7 @@ export default async function DistributorFundsPage() {
       subtitle: row.apiMessage,
       amount: row.amount,
       status: row.status,
-      createdAt: row.createdAt.toISOString(),
+      createdAt: row.createdAt,
     })),
     ...fundRequests.map((row) => ({
       id: row.id,
@@ -115,7 +77,7 @@ export default async function DistributorFundsPage() {
       subtitle: fundRequestSubtitle(row.retailerName, row.remarks, row.status),
       amount: row.amount,
       status: row.status,
-      createdAt: row.createdAt.toISOString(),
+      createdAt: row.createdAt,
     })),
   ].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
 
@@ -137,7 +99,7 @@ export default async function DistributorFundsPage() {
           retailerName: row.retailerName,
           amount: row.amount,
           remarks: row.remarks,
-          createdAt: row.createdAt.toISOString(),
+          createdAt: row.createdAt,
         }))}
       />
 

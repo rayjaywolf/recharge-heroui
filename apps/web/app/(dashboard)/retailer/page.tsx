@@ -1,17 +1,5 @@
-import {
-  and,
-  count,
-  desc,
-  eq,
-  gt,
-  gte,
-  lt,
-  notInArray,
-  sum,
-} from "drizzle-orm";
 import { Activity, ArrowRight, CheckCircle2, TrendingUp, Wallet } from "lucide-react";
 import { Link, Table } from "@heroui/react";
-import { db, transaction } from "@repo/db";
 
 import {
   AdminTableCard,
@@ -21,143 +9,49 @@ import { StatCard } from "@/components/admin/stat-card";
 import { TransactionStatusChip } from "@/components/admin/transaction-status-chip";
 import { Money } from "@/components/money";
 import { formatInr } from "@/lib/format-money";
-import { requireRetailer } from "@/lib/retailer-auth";
-import {
-  buildRetailerRechargeActivityFilter,
-  buildRetailerRechargeVolumeFilter,
-} from "@/lib/retailer-recharge-volume";
-import { computePercentChange, getDayBounds } from "@/lib/stat-trend";
+import { apiGet } from "@/lib/api";
 import { operatorLabel, targetPhoneLabel } from "@/lib/transaction-label";
-import { LEDGER_EXCLUDED_OPERATORS } from "@/lib/transaction-filters";
 import { formatTableDateTime } from "@/lib/utils";
 
 export default async function RetailerOverviewPage() {
-  const retailer = await requireRetailer();
-  const now = new Date();
-  const { todayStart, yesterdayStart } = getDayBounds(now);
-
-  const rechargeVolumeFilter = buildRetailerRechargeVolumeFilter(retailer.id);
-  const rechargeActivityFilter = buildRetailerRechargeActivityFilter(retailer.id);
-
-  const [volumeRows, countRows, todaysVolumeRows] = await Promise.all([
-    db.select({ total: sum(transaction.amount) }).from(transaction).where(rechargeVolumeFilter),
-    db.select({ count: count() }).from(transaction).where(rechargeVolumeFilter),
-    db
-      .select({ total: sum(transaction.amount) })
-      .from(transaction)
-      .where(and(rechargeVolumeFilter, gte(transaction.createdAt, todayStart))),
-  ]);
-
-  const totalVolume = Number(volumeRows[0]?.total ?? 0);
-  const totalRecharges = countRows[0]?.count ?? 0;
-  const todaysVolume = Number(todaysVolumeRows[0]?.total ?? 0);
-
-  const [
-    [todaysInflowRow],
-    [yesterdaysInflowRow],
-    [totalEarningsRow],
-    [todaysEarningsRow],
-  ] =
-    await Promise.all([
-      db
-        .select({ total: sum(transaction.amount) })
-        .from(transaction)
-        .where(
-          and(
-            eq(transaction.userId, retailer.id),
-            eq(transaction.operator, "FUNDS_RECEIVED"),
-            eq(transaction.status, "SUCCESS"),
-            gte(transaction.createdAt, todayStart),
-          ),
-        ),
-      db
-        .select({ total: sum(transaction.amount) })
-        .from(transaction)
-        .where(
-          and(
-            eq(transaction.userId, retailer.id),
-            eq(transaction.operator, "FUNDS_RECEIVED"),
-            eq(transaction.status, "SUCCESS"),
-            gte(transaction.createdAt, yesterdayStart),
-            lt(transaction.createdAt, todayStart),
-          ),
-        ),
-      db
-        .select({ total: sum(transaction.retailerCommission) })
-        .from(transaction)
-        .where(and(eq(transaction.userId, retailer.id), gt(transaction.retailerCommission, 0))),
-      db
-        .select({ total: sum(transaction.retailerCommission) })
-        .from(transaction)
-        .where(
-          and(
-            eq(transaction.userId, retailer.id),
-            gt(transaction.retailerCommission, 0),
-            gte(transaction.createdAt, todayStart),
-          ),
-        ),
-    ]);
-
-  const todayResolved = await db
-    .select({ status: transaction.status })
-    .from(transaction)
-    .where(and(rechargeActivityFilter, gte(transaction.createdAt, todayStart)));
-  const yesterdayResolved = await db
-    .select({ status: transaction.status })
-    .from(transaction)
-    .where(
-      and(
-        rechargeActivityFilter,
-        gte(transaction.createdAt, yesterdayStart),
-        lt(transaction.createdAt, todayStart),
-      ),
-    );
-
-  const successCount = todayResolved.filter((t) => t.status === "SUCCESS").length;
-  const totalResolved = todayResolved.length;
-  const successRate =
-    totalResolved > 0 ? Math.round((successCount / totalResolved) * 100) : 100;
-  const yesterdaySuccessCount = yesterdayResolved.filter(
-    (t) => t.status === "SUCCESS",
-  ).length;
-  const yesterdaySuccessRate =
-    yesterdayResolved.length > 0
-      ? Math.round((yesterdaySuccessCount / yesterdayResolved.length) * 100)
-      : 100;
-
-  const todaysInflow = Number(todaysInflowRow?.total ?? 0);
-  const yesterdaysInflow = Number(yesterdaysInflowRow?.total ?? 0);
-  const totalEarnings = Number(totalEarningsRow?.total ?? 0);
-  const todaysEarnings = Number(todaysEarningsRow?.total ?? 0);
-  const volumeThroughYesterday = totalVolume - todaysVolume;
-  const earningsThroughYesterday = totalEarnings - todaysEarnings;
-
-  const walletTrend = computePercentChange(todaysInflow, yesterdaysInflow);
-  const volumeTrend = computePercentChange(totalVolume, volumeThroughYesterday);
-  const successRateTrend = computePercentChange(successRate, yesterdaySuccessRate);
-  const earningsTrend = computePercentChange(
+  const {
+    balance,
+    totalVolume,
+    totalRecharges,
+    todaysVolume,
     totalEarnings,
-    earningsThroughYesterday,
-  );
-
-  const recentLedger = await db
-    .select({
-      id: transaction.id,
-      createdAt: transaction.createdAt,
-      operator: transaction.operator,
-      targetPhone: transaction.targetPhone,
-      amount: transaction.amount,
-      status: transaction.status,
-    })
-    .from(transaction)
-    .where(
-      and(
-        eq(transaction.userId, retailer.id),
-        notInArray(transaction.operator, [...LEDGER_EXCLUDED_OPERATORS]),
-      ),
-    )
-    .orderBy(desc(transaction.createdAt))
-    .limit(20);
+    todaysEarnings,
+    successCount,
+    totalResolved,
+    successRate,
+    walletTrend,
+    volumeTrend,
+    successRateTrend,
+    earningsTrend,
+    recentLedger,
+  } = await apiGet<{
+    balance: number;
+    totalVolume: number;
+    totalRecharges: number;
+    todaysVolume: number;
+    totalEarnings: number;
+    todaysEarnings: number;
+    successCount: number;
+    totalResolved: number;
+    successRate: number;
+    walletTrend: number | null;
+    volumeTrend: number | null;
+    successRateTrend: number | null;
+    earningsTrend: number | null;
+    recentLedger: {
+      id: string;
+      createdAt: string;
+      operator: string;
+      targetPhone: string;
+      amount: number;
+      status: string;
+    }[];
+  }>("/api/web/retailer/overview");
 
   return (
     <div className="space-y-8">
@@ -176,7 +70,7 @@ export default async function RetailerOverviewPage() {
           icon={Wallet}
           title="Wallet balance"
           trendPercent={walletTrend}
-          value={formatInr(retailer.balance)}
+          value={formatInr(balance)}
         />
         <StatCard
           description={`${formatInr(todaysVolume)} today · ${String(totalRecharges)} successful`}

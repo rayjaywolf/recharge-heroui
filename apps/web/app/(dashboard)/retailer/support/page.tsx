@@ -1,6 +1,3 @@
-import { and, desc, eq, notInArray } from "drizzle-orm";
-import { db, dispute, transaction } from "@repo/db";
-
 import {
   RetailerDisputesTable,
   type RetailerDisputeRow,
@@ -9,76 +6,19 @@ import {
   RetailerSupportForm,
   type RetailerSupportTransactionOption,
 } from "@/components/retailer/retailer-support-form";
-import { requireRetailer } from "@/lib/retailer-auth";
-
-const NON_RECHARGE_OPERATORS = [
-  "MANUAL_CREDIT",
-  "MANUAL_DEBIT",
-  "FUNDS_SENT",
-  "FUNDS_RECEIVED",
-];
+import { apiGet } from "@/lib/api";
 
 export default async function RetailerSupportPage({
   searchParams,
 }: {
   searchParams: Promise<{ transactionId?: string }>;
 }) {
-  const retailer = await requireRetailer();
   const { transactionId } = await searchParams;
 
-  const [txRows, disputeRows] = await Promise.all([
-    db
-      .select({
-        id: transaction.id,
-        targetPhone: transaction.targetPhone,
-        operator: transaction.operator,
-        amount: transaction.amount,
-        status: transaction.status,
-        apiReferenceId: transaction.apiReferenceId,
-        createdAt: transaction.createdAt,
-      })
-      .from(transaction)
-      .where(
-        and(
-          eq(transaction.userId, retailer.id),
-          notInArray(transaction.operator, NON_RECHARGE_OPERATORS),
-        ),
-      )
-      .orderBy(desc(transaction.createdAt))
-      .limit(300),
-    db
-      .select({
-        id: dispute.id,
-        transactionId: dispute.transactionId,
-        subject: dispute.subject,
-        message: dispute.message,
-        status: dispute.status,
-        adminNote: dispute.adminNote,
-        createdAt: dispute.createdAt,
-        resolvedAt: dispute.resolvedAt,
-        transactionStatus: transaction.status,
-        operator: transaction.operator,
-        amount: transaction.amount,
-        targetPhone: transaction.targetPhone,
-        apiReferenceId: transaction.apiReferenceId,
-      })
-      .from(dispute)
-      .innerJoin(transaction, eq(dispute.transactionId, transaction.id))
-      .where(eq(transaction.userId, retailer.id))
-      .orderBy(desc(dispute.createdAt)),
-  ]);
-
-  const txOptions: RetailerSupportTransactionOption[] = txRows.map((row) => ({
-    ...row,
-    createdAt: row.createdAt.toISOString(),
-  }));
-
-  const disputes: RetailerDisputeRow[] = disputeRows.map((row) => ({
-    ...row,
-    status: row.status as "PENDING" | "RESOLVED",
-    createdAt: row.createdAt.toISOString(),
-    resolvedAt: row.resolvedAt ? row.resolvedAt.toISOString() : null,
-  }));
+  const { txOptions, disputes } = await apiGet<{
+    txOptions: RetailerSupportTransactionOption[];
+    disputes: RetailerDisputeRow[];
+  }>("/api/web/retailer/support");
   const pendingDisputes = disputes.filter((row) => row.status === "PENDING");
   const resolvedDisputes = disputes.filter((row) => row.status === "RESOLVED");
 

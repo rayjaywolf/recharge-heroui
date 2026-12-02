@@ -1,39 +1,13 @@
-import { desc } from "drizzle-orm";
-import { db, user } from "@repo/db";
-
 import {
   ApprovalsTable,
   type PendingUser,
 } from "@/components/admin/approvals-table";
-import { pendingApprovalsWhere } from "@/lib/pending-approvals";
+import { apiGet } from "@/lib/api";
 
 export default async function AdminApprovalsPage() {
-  const pendingUsers = await db
-    .select({
-      id: user.id,
-      name: user.name,
-      storeName: user.storeName,
-      email: user.email,
-      phoneNumber: user.phoneNumber,
-      role: user.role,
-      whatsappNumber: user.whatsappNumber,
-      aadharNumber: user.aadharNumber,
-      panNumber: user.panNumber,
-      gstNumber: user.gstNumber,
-      businessType: user.businessType,
-      address: user.address,
-      pincode: user.pincode,
-      state: user.state,
-      createdAt: user.createdAt,
-    })
-    .from(user)
-    .where(pendingApprovalsWhere)
-    .orderBy(desc(user.createdAt));
-
-  const initialData: PendingUser[] = pendingUsers.map((u) => ({
-    ...u,
-    createdAt: u.createdAt.toISOString(),
-  }));
+  const { users: initialData } = await apiGet<{ users: PendingUser[] }>(
+    "/api/web/admin/approvals",
+  );
 
   return (
     <div className="space-y-8">

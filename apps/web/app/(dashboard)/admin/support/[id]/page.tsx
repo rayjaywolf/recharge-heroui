@@ -1,12 +1,10 @@
-import { eq } from "drizzle-orm";
 import Link from "next/link";
-import { notFound } from "next/navigation";
 import { Chip } from "@heroui/react";
-import { db, dispute, transaction, user } from "@repo/db";
 
 import { AdminDisputeDetailActions } from "@/components/admin/admin-dispute-detail-actions";
 import { ButtonLink } from "@/components/button-link";
 import { Money } from "@/components/money";
+import { apiGet } from "@/lib/api";
 import { formatTableDateTime } from "@/lib/utils";
 
 export default async function AdminDisputeDetailPage({
@@ -16,33 +14,26 @@ export default async function AdminDisputeDetailPage({
 }) {
   const { id } = await params;
 
-  const row = await db
-    .select({
-      id: dispute.id,
-      subject: dispute.subject,
-      message: dispute.message,
-      status: dispute.status,
-      adminNote: dispute.adminNote,
-      createdAt: dispute.createdAt,
-      resolvedAt: dispute.resolvedAt,
-      transactionId: dispute.transactionId,
-      retailerId: transaction.userId,
-      retailerName: user.name,
-      operator: transaction.operator,
-      targetPhone: transaction.targetPhone,
-      amount: transaction.amount,
-      transactionStatus: transaction.status,
-      apiReferenceId: transaction.apiReferenceId,
-      apiMessage: transaction.apiMessage,
-    })
-    .from(dispute)
-    .innerJoin(transaction, eq(dispute.transactionId, transaction.id))
-    .innerJoin(user, eq(transaction.userId, user.id))
-    .where(eq(dispute.id, id))
-    .limit(1);
-
-  const detail = row[0];
-  if (!detail) notFound();
+  const { detail } = await apiGet<{
+    detail: {
+      id: string;
+      subject: string;
+      message: string;
+      status: string;
+      adminNote: string | null;
+      createdAt: string;
+      resolvedAt: string | null;
+      transactionId: string;
+      retailerId: string;
+      retailerName: string;
+      operator: string;
+      targetPhone: string;
+      amount: number;
+      transactionStatus: string;
+      apiReferenceId: string | null;
+      apiMessage: string | null;
+    };
+  }>(`/api/web/admin/support/${encodeURIComponent(id)}`);
 
   return (
     <div className="space-y-6">

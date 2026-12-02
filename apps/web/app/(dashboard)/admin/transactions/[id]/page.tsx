@@ -1,12 +1,10 @@
-import { eq } from "drizzle-orm";
 import Link from "next/link";
-import { notFound } from "next/navigation";
 import { Chip } from "@heroui/react";
-import { db, transaction, user } from "@repo/db";
 
 import { AdminTransactionDetailActions } from "@/components/admin/admin-transaction-detail-actions";
 import { TransactionStatusChip } from "@/components/admin/transaction-status-chip";
 import { Money } from "@/components/money";
+import { apiGet } from "@/lib/api";
 import { formatRechargeProvider } from "@/lib/recharge-provider";
 import { formatTableDateTime } from "@/lib/utils";
 
@@ -41,39 +39,33 @@ export default async function AdminTransactionDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const row = await db
-    .select({
-      id: transaction.id,
-      userId: transaction.userId,
-      targetPhone: transaction.targetPhone,
-      operator: transaction.operator,
-      amount: transaction.amount,
-      circleCode: transaction.circleCode,
-      provider: transaction.provider,
-      status: transaction.status,
-      apiReferenceId: transaction.apiReferenceId,
-      apiMessage: transaction.apiMessage,
-      idempotencyKey: transaction.idempotencyKey,
-      retailerCommission: transaction.retailerCommission,
-      distributorCommission: transaction.distributorCommission,
-      adminCommission: transaction.adminCommission,
-      openingBalance: transaction.openingBalance,
-      closingBalance: transaction.closingBalance,
-      createdAt: transaction.createdAt,
-      updatedAt: transaction.updatedAt,
-      userName: user.name,
-      userEmail: user.email,
-      userPhone: user.phoneNumber,
-      userWhatsapp: user.whatsappNumber,
-      userRole: user.role,
-    })
-    .from(transaction)
-    .innerJoin(user, eq(transaction.userId, user.id))
-    .where(eq(transaction.id, id))
-    .limit(1);
-
-  const detail = row[0];
-  if (!detail) notFound();
+  const { detail } = await apiGet<{
+    detail: {
+      id: string;
+      userId: string;
+      targetPhone: string;
+      operator: string;
+      amount: number;
+      circleCode: string | null;
+      provider: string;
+      status: string;
+      apiReferenceId: string | null;
+      apiMessage: string | null;
+      idempotencyKey: string | null;
+      retailerCommission: number;
+      distributorCommission: number;
+      adminCommission: number;
+      openingBalance: number;
+      closingBalance: number;
+      createdAt: string;
+      updatedAt: string;
+      userName: string;
+      userEmail: string | null;
+      userPhone: string | null;
+      userWhatsapp: string | null;
+      userRole: string;
+    };
+  }>(`/api/web/admin/transactions/${encodeURIComponent(id)}`);
 
   return (
     <div className="space-y-6">

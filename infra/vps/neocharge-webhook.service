@@ -1,0 +1,11 @@
+[Unit]
+Description=Start a NeoCharge deploy when GitHub reports a push to main
+After=network-online.target
+
+[Service]
+EnvironmentFile=/etc/neocharge/webhook.env
+ExecStart=/usr/bin/python3 /opt/neocharge/infra/vps/webhook.py
+Restart=always
+
+[Install]
+WantedBy=multi-user.target

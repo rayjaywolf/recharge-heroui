@@ -1,4 +1,4 @@
-import type { AccountStatus } from "@repo/db";
+import type { AccountStatus } from "@repo/shared/status-machines";
 
 import { AccountStatusChip } from "@/components/status-chip";
 

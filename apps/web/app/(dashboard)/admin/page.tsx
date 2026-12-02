@@ -1,16 +1,4 @@
 import {
-  and,
-  count,
-  desc,
-  eq,
-  gte,
-  inArray,
-  lt,
-  ne,
-  notInArray,
-  sum,
-} from "drizzle-orm";
-import {
   AlertCircle,
   ArrowRight,
   ArrowRightLeft,
@@ -19,182 +7,39 @@ import {
   Wallet,
 } from "lucide-react";
 import { Link } from "@heroui/react";
-import { db, transaction, user } from "@repo/db";
 
-import { AdminRecentTransactionsTable } from "@/components/admin/admin-recent-transactions-table";
+import {
+  AdminRecentTransactionsTable,
+  type AdminRecentTransactionRow,
+} from "@/components/admin/admin-recent-transactions-table";
 import { AdminTableCard } from "@/components/admin/admin-table-card";
 import { LedgerRefreshPendingButton } from "@/components/distributor/ledger-refresh-pending-button";
 import { StatCard } from "@/components/admin/stat-card";
 import { formatInr } from "@/lib/format-money";
-import { computePercentChange, getDayBounds } from "@/lib/stat-trend";
-
-async function successRateBetween(start: Date, end?: Date) {
-  const conditions = [
-    gte(transaction.createdAt, start),
-    ne(transaction.operator, "MANUAL_CREDIT"),
-    inArray(transaction.status, ["SUCCESS", "FAILED", "REFUNDED"]),
-  ];
-  if (end) conditions.push(lt(transaction.createdAt, end));
-
-  const rows = await db
-    .select({ status: transaction.status })
-    .from(transaction)
-    .where(and(...conditions));
-
-  const successCount = rows.filter((t) => t.status === "SUCCESS").length;
-  const total = rows.length;
-  return total > 0 ? Math.round((successCount / total) * 100) : 100;
-}
+import { apiGet } from "@/lib/api";
 
 export default async function AdminOverviewPage() {
-  const now = new Date();
-  const { todayStart, yesterdayStart } = getDayBounds(now);
-
-  const [totalLiabilityRow] = await db
-    .select({ total: sum(user.balance) })
-    .from(user)
-    .where(inArray(user.role, ["RETAILER", "DISTRIBUTOR"]));
-
-  const totalLiability = Number(totalLiabilityRow?.total ?? 0);
-
-  const [todaysVolumeRow] = await db
-    .select({ total: sum(transaction.amount) })
-    .from(transaction)
-    .where(
-      and(
-        eq(transaction.status, "SUCCESS"),
-        gte(transaction.createdAt, todayStart),
-        ne(transaction.operator, "MANUAL_CREDIT"),
-      ),
-    );
-
-  const todaysVolume = Number(todaysVolumeRow?.total ?? 0);
-
-  const [
-    [yesterdaysVolumeRow],
-    [todaysInflowRow],
-    [yesterdaysInflowRow],
-    [todaysNewPendingRow],
-    [yesterdaysNewPendingRow],
-  ] = await Promise.all([
-    db
-      .select({ total: sum(transaction.amount) })
-      .from(transaction)
-      .where(
-        and(
-          eq(transaction.status, "SUCCESS"),
-          gte(transaction.createdAt, yesterdayStart),
-          lt(transaction.createdAt, todayStart),
-          ne(transaction.operator, "MANUAL_CREDIT"),
-        ),
-      ),
-    db
-      .select({ total: sum(transaction.amount) })
-      .from(transaction)
-      .where(
-        and(
-          eq(transaction.status, "SUCCESS"),
-          gte(transaction.createdAt, todayStart),
-          inArray(transaction.operator, ["MANUAL_CREDIT", "FUNDS_RECEIVED"]),
-        ),
-      ),
-    db
-      .select({ total: sum(transaction.amount) })
-      .from(transaction)
-      .where(
-        and(
-          eq(transaction.status, "SUCCESS"),
-          gte(transaction.createdAt, yesterdayStart),
-          lt(transaction.createdAt, todayStart),
-          inArray(transaction.operator, ["MANUAL_CREDIT", "FUNDS_RECEIVED"]),
-        ),
-      ),
-    db
-      .select({ count: count() })
-      .from(transaction)
-      .where(
-        and(
-          eq(transaction.status, "PENDING"),
-          gte(transaction.createdAt, todayStart),
-        ),
-      ),
-    db
-      .select({ count: count() })
-      .from(transaction)
-      .where(
-        and(
-          eq(transaction.status, "PENDING"),
-          gte(transaction.createdAt, yesterdayStart),
-          lt(transaction.createdAt, todayStart),
-        ),
-      ),
-  ]);
-
-  const yesterdaysVolume = Number(yesterdaysVolumeRow?.total ?? 0);
-  const todaysInflow = Number(todaysInflowRow?.total ?? 0);
-  const yesterdaysInflow = Number(yesterdaysInflowRow?.total ?? 0);
-  const todaysNewPending = todaysNewPendingRow?.count ?? 0;
-  const yesterdaysNewPending = yesterdaysNewPendingRow?.count ?? 0;
-
-  const [yesterdaySuccessRate] = await Promise.all([
-    successRateBetween(yesterdayStart, todayStart),
-  ]);
-
-  const [pendingRow] = await db
-    .select({ count: count() })
-    .from(transaction)
-    .where(eq(transaction.status, "PENDING"));
-
-  const pendingTransactions = pendingRow?.count ?? 0;
-
-  const todaysResolvedTx = await db
-    .select({ status: transaction.status })
-    .from(transaction)
-    .where(
-      and(
-        gte(transaction.createdAt, todayStart),
-        ne(transaction.operator, "MANUAL_CREDIT"),
-        inArray(transaction.status, ["SUCCESS", "FAILED", "REFUNDED"]),
-      ),
-    );
-
-  const successCount = todaysResolvedTx.filter((t) => t.status === "SUCCESS").length;
-  const totalResolved = todaysResolvedTx.length;
-  const successRate =
-    totalResolved > 0 ? Math.round((successCount / totalResolved) * 100) : 100;
-
-  const balanceTrend = computePercentChange(todaysInflow, yesterdaysInflow);
-  const volumeTrend = computePercentChange(todaysVolume, yesterdaysVolume);
-  const pendingTrend = computePercentChange(
-    todaysNewPending,
-    yesterdaysNewPending,
-  );
-  const successRateTrend = computePercentChange(
+  const {
+    totalLiability,
+    todaysVolume,
+    pendingTransactions,
     successRate,
-    yesterdaySuccessRate,
-  );
-
-  const recentLedgerRaw = await db
-    .select({
-      id: transaction.id,
-      createdAt: transaction.createdAt,
-      operator: transaction.operator,
-      targetPhone: transaction.targetPhone,
-      amount: transaction.amount,
-      status: transaction.status,
-      userName: user.name,
-      userStoreName: user.storeName,
-    })
-    .from(transaction)
-    .innerJoin(user, eq(transaction.userId, user.id))
-    .where(notInArray(transaction.operator, ["MANUAL_CREDIT", "MANUAL_DEBIT"]))
-    .orderBy(desc(transaction.createdAt))
-    .limit(20);
-
-  const recentLedger = recentLedgerRaw.map((tx) => ({
-    ...tx,
-    userName: tx.userStoreName || tx.userName,
-  }));
+    balanceTrend,
+    volumeTrend,
+    pendingTrend,
+    successRateTrend,
+    recentLedger,
+  } = await apiGet<{
+    totalLiability: number;
+    todaysVolume: number;
+    pendingTransactions: number;
+    successRate: number;
+    balanceTrend: number | null;
+    volumeTrend: number | null;
+    pendingTrend: number | null;
+    successRateTrend: number | null;
+    recentLedger: AdminRecentTransactionRow[];
+  }>("/api/web/admin/overview");
 
   return (
     <div className="space-y-8">

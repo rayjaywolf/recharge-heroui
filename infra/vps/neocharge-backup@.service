@@ -1,0 +1,7 @@
+[Unit]
+Description=Back up the NeoCharge database to %i
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/neocharge/infra/vps/db-backup.sh %i

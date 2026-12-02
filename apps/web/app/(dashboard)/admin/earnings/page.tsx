@@ -1,14 +1,13 @@
-import { and, eq, gt, gte, lt, ne, sum } from "drizzle-orm";
-import { db, transaction } from "@repo/db";
-
 import { AdminTableCard } from "@/components/admin/admin-table-card";
 import { AdminEarningsTable } from "@/components/admin/earnings-table";
 import { EarningsFilterBar } from "@/components/admin/earnings-filter-bar";
 import { EarningsDownloadButton } from "@/components/admin/earnings-download-button";
 import { StatCard } from "@/components/admin/stat-card";
-import { fetchAdminEarnings } from "@/lib/admin-earnings-query";
+import {
+  fetchAdminEarnings,
+  fetchAdminEarningsStats,
+} from "@/lib/admin-earnings-query";
 import { formatInr } from "@/lib/format-money";
-import { computePercentChange, getDayBounds } from "@/lib/stat-trend";
 import {
   getPageItemRange,
   searchParamsToQueryString,
@@ -37,10 +36,11 @@ export default async function AdminEarningsPage({
 }) {
   const resolvedParams = await searchParams;
   const query = pickSearchParams(resolvedParams);
-  const [{ rows, status, sort, totalCount, page, pageSize }, exportData] =
+  const [{ rows, status, sort, totalCount, page, pageSize }, exportData, stats] =
     await Promise.all([
       fetchAdminEarnings(query, { paginate: true }),
       fetchAdminEarnings(query, { exportAll: true }),
+      fetchAdminEarningsStats(),
     ]);
 
   const queryParams = searchParamsToQueryString({
@@ -54,84 +54,16 @@ export default async function AdminEarningsPage({
   });
   const { start, end } = getPageItemRange(page, totalCount, pageSize);
 
-  const { todayStart, yesterdayStart } = getDayBounds();
-
-  const successRechargeVolumeFilter = and(
-    eq(transaction.status, "SUCCESS"),
-    ne(transaction.operator, "MANUAL_CREDIT"),
-  );
-
-  const [
-    [aggregate],
-    [todayAggregate],
-    [yesterdayAggregate],
-    [totalVolumeRow],
-    [todaysVolumeRow],
-    [yesterdaysVolumeRow],
-  ] = await Promise.all([
-    db
-      .select({ total: sum(transaction.adminCommission) })
-      .from(transaction)
-      .where(gt(transaction.adminCommission, 0)),
-    db
-      .select({ total: sum(transaction.adminCommission) })
-      .from(transaction)
-      .where(
-        and(
-          gt(transaction.adminCommission, 0),
-          gte(transaction.createdAt, todayStart),
-        ),
-      ),
-    db
-      .select({ total: sum(transaction.adminCommission) })
-      .from(transaction)
-      .where(
-        and(
-          gt(transaction.adminCommission, 0),
-          gte(transaction.createdAt, yesterdayStart),
-          lt(transaction.createdAt, todayStart),
-        ),
-      ),
-    db
-      .select({ total: sum(transaction.amount) })
-      .from(transaction)
-      .where(successRechargeVolumeFilter),
-    db
-      .select({ total: sum(transaction.amount) })
-      .from(transaction)
-      .where(
-        and(successRechargeVolumeFilter, gte(transaction.createdAt, todayStart)),
-      ),
-    db
-      .select({ total: sum(transaction.amount) })
-      .from(transaction)
-      .where(
-        and(
-          successRechargeVolumeFilter,
-          gte(transaction.createdAt, yesterdayStart),
-          lt(transaction.createdAt, todayStart),
-        ),
-      ),
-  ]);
-
-  const totalEarnings = Number(aggregate?.total ?? 0);
-  const todaysEarnings = Number(todayAggregate?.total ?? 0);
-  const yesterdaysEarnings = Number(yesterdayAggregate?.total ?? 0);
-  const totalVolume = Number(totalVolumeRow?.total ?? 0);
-  const todaysVolume = Number(todaysVolumeRow?.total ?? 0);
-  const yesterdaysVolume = Number(yesterdaysVolumeRow?.total ?? 0);
-  const earningsThroughYesterday = totalEarnings - todaysEarnings;
-  const volumeThroughYesterday = totalVolume - todaysVolume;
-  const earningsTrend = computePercentChange(
+  const {
     totalEarnings,
-    earningsThroughYesterday,
-  );
-  const todaysEarningsTrend = computePercentChange(
     todaysEarnings,
-    yesterdaysEarnings,
-  );
-  const volumeTrend = computePercentChange(totalVolume, volumeThroughYesterday);
-  const todaysVolumeTrend = computePercentChange(todaysVolume, yesterdaysVolume);
+    totalVolume,
+    todaysVolume,
+    earningsTrend,
+    todaysEarningsTrend,
+    volumeTrend,
+    todaysVolumeTrend,
+  } = stats;
 
   return (
     <div className="space-y-6">

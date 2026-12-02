@@ -1,0 +1,30 @@
+{
+	servers {
+		protocols h1 h2
+	}
+	log default {
+		exclude http.handlers.reverse_proxy.health_checker.active
+	}
+}
+
+api.neocharge.in {
+	encode zstd gzip
+	handle /ops* {
+		import /etc/caddy/ops-auth.caddy
+		reverse_proxy 127.0.0.1:8090
+	}
+	handle /hooks/github {
+		reverse_proxy 127.0.0.1:9000
+	}
+	handle {
+		reverse_proxy 127.0.0.1:8080 127.0.0.1:8081 {
+			lb_policy first
+			lb_try_duration 30s
+			lb_try_interval 250ms
+			fail_duration 10s
+			health_uri /health
+			health_interval 2s
+			health_timeout 2s
+		}
+	}
+}

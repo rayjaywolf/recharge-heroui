@@ -11,7 +11,7 @@ const nextConfig: NextConfig = {
   turbopack: {
     root: monorepoRoot,
   },
-  transpilePackages: ["@repo/db", "@repo/server", "@repo/shared"],
+  transpilePackages: ["@repo/shared"],
   typescript: {
     ignoreBuildErrors: true,
   },

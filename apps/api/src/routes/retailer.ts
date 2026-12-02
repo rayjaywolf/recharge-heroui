@@ -1,12 +1,10 @@
-import { and, asc, count, desc, eq, gt, gte, inArray, lte, notInArray, sum } from "drizzle-orm";
+import { and, count, desc, eq, notInArray, sum } from "drizzle-orm";
 import { Hono } from "hono";
 import {
-  commissionRule,
   createId,
   db,
   dispute,
   fundRequest,
-  retailerCommissionOverride,
   transaction,
   user,
 } from "@repo/db";
@@ -22,19 +20,15 @@ import {
   requireRetailer,
   type AppVariables,
 } from "../middleware";
+import {
+  getRetailerCommissionRates,
+  getRetailerDisputes,
+  getRetailerWalletHistory,
+  NON_RECHARGE_OPERATORS,
+  retailerEarningsBetween,
+  retailerEarningsWhere,
+  } from "../queries/retailer";
 
-const WALLET_OPERATORS = [
-  "MANUAL_CREDIT",
-  "MANUAL_DEBIT",
-  "FUNDS_RECEIVED",
-  "FUNDS_SENT",
-] as const;
-const NON_RECHARGE_OPERATORS = [
-  "MANUAL_CREDIT",
-  "MANUAL_DEBIT",
-  "FUNDS_SENT",
-  "FUNDS_RECEIVED",
-] as const;
 
 function labelForOperator(operator: string): string {
   switch (operator) {
@@ -116,42 +110,7 @@ retailerRoutes.get("/api/retailer/profile", requireRetailer, async (c) => {
 retailerRoutes.get("/api/retailer/commissions", requireRetailer, async (c) => {
   try {
     const session = c.get("session");
-    const [rules, overrides] = await Promise.all([
-      db
-        .select({
-          id: commissionRule.id,
-          operator: commissionRule.operator,
-          retailerMargin: commissionRule.retailerMargin,
-          updatedAt: commissionRule.updatedAt,
-        })
-        .from(commissionRule)
-        .orderBy(asc(commissionRule.operator)),
-      db
-        .select({
-          operator: retailerCommissionOverride.operator,
-          retailerMargin: retailerCommissionOverride.retailerMargin,
-          updatedAt: retailerCommissionOverride.updatedAt,
-        })
-        .from(retailerCommissionOverride)
-        .where(eq(retailerCommissionOverride.userId, session.user.id)),
-    ]);
-
-    const overrideByOperator = new Map(
-      overrides.map((row) => [row.operator, row]),
-    );
-
-    return c.json({
-      rules: rules.map((rule) => {
-        const override = overrideByOperator.get(rule.operator);
-        return {
-          id: rule.id,
-          operator: rule.operator,
-          retailerMargin: override?.retailerMargin ?? rule.retailerMargin,
-          isCustom: Boolean(override),
-          updatedAt: (override?.updatedAt ?? rule.updatedAt).toISOString(),
-        };
-      }),
-    });
+    return c.json({ rules: await getRetailerCommissionRates(session.user.id) });
   } catch (error) {
     console.error("Retailer commissions error:", error);
     return c.json({ error: "Internal server error" }, 500);
@@ -182,17 +141,8 @@ retailerRoutes.get("/api/retailer/earnings", requireRetailer, async (c) => {
       throw e;
     }
 
-    const periodWhere = and(
-      eq(transaction.userId, session.user.id),
-      gt(transaction.retailerCommission, 0),
-      gte(transaction.createdAt, start),
-      lte(transaction.createdAt, end),
-    );
-
-    const lifetimeWhere = and(
-      eq(transaction.userId, session.user.id),
-      gt(transaction.retailerCommission, 0),
-    );
+    const periodWhere = retailerEarningsBetween(session.user.id, start, end);
+    const lifetimeWhere = retailerEarningsWhere(session.user.id);
 
     const limit = scope === "last90" ? 500 : scope === "last30" ? 300 : 200;
 
@@ -247,35 +197,7 @@ retailerRoutes.get("/api/retailer/earnings", requireRetailer, async (c) => {
 retailerRoutes.get("/api/retailer/disputes", requireRetailer, async (c) => {
   try {
     const retailer = c.get("dbUser");
-
-    const rows = await db
-      .select({
-        id: dispute.id,
-        transactionId: dispute.transactionId,
-        subject: dispute.subject,
-        message: dispute.message,
-        status: dispute.status,
-        adminNote: dispute.adminNote,
-        createdAt: dispute.createdAt,
-        resolvedAt: dispute.resolvedAt,
-        transactionStatus: transaction.status,
-        operator: transaction.operator,
-        amount: transaction.amount,
-        targetPhone: transaction.targetPhone,
-        apiReferenceId: transaction.apiReferenceId,
-      })
-      .from(dispute)
-      .innerJoin(transaction, eq(dispute.transactionId, transaction.id))
-      .where(eq(transaction.userId, retailer.id))
-      .orderBy(desc(dispute.createdAt));
-
-    return c.json({
-      disputes: rows.map((row) => ({
-        ...row,
-        createdAt: row.createdAt.toISOString(),
-        resolvedAt: row.resolvedAt ? row.resolvedAt.toISOString() : null,
-      })),
-    });
+    return c.json({ disputes: await getRetailerDisputes(retailer.id) });
   } catch (error) {
     console.error("List retailer disputes error:", error);
     return c.json({ error: "Internal server error" }, 500);
@@ -491,40 +413,8 @@ retailerRoutes.post("/api/retailer/fund-request", requireRetailer, async (c) => 
 retailerRoutes.get("/api/retailer/funding/history", requireRetailer, async (c) => {
   try {
     const session = c.get("session");
-
-    const [transactions, requests] = await Promise.all([
-      db
-        .select({
-          id: transaction.id,
-          amount: transaction.amount,
-          operator: transaction.operator,
-          status: transaction.status,
-          apiMessage: transaction.apiMessage,
-          createdAt: transaction.createdAt,
-        })
-        .from(transaction)
-        .where(
-          and(
-            eq(transaction.userId, session.user.id),
-            inArray(transaction.operator, [...WALLET_OPERATORS]),
-          ),
-        )
-        .orderBy(desc(transaction.createdAt))
-        .limit(50),
-      db
-        .select({
-          id: fundRequest.id,
-          amount: fundRequest.amount,
-          remarks: fundRequest.remarks,
-          status: fundRequest.status,
-          distributorId: fundRequest.distributorId,
-          createdAt: fundRequest.createdAt,
-        })
-        .from(fundRequest)
-        .where(eq(fundRequest.retailerId, session.user.id))
-        .orderBy(desc(fundRequest.createdAt))
-        .limit(30),
-    ]);
+    const { walletTx: transactions, fundRequests: requests } =
+      await getRetailerWalletHistory(session.user.id);
 
     const txItems = transactions.map((tx) => ({
       kind: "transaction" as const,

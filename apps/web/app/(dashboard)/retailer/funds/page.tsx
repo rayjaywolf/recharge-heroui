@@ -1,6 +1,4 @@
-import { and, desc, eq, inArray } from "drizzle-orm";
 import { Chip, Table } from "@heroui/react";
-import { fundRequest, transaction } from "@repo/db";
 
 import {
   AdminTableCard,
@@ -8,17 +6,9 @@ import {
 } from "@/components/admin/admin-table-card";
 import { Money } from "@/components/money";
 import { RetailerFundRequestForm } from "@/components/retailer/retailer-fund-request-form";
-import { requireRetailer } from "@/lib/retailer-auth";
+import { apiGet } from "@/lib/api";
 import { formatEnumLabel, transactionLabel } from "@/lib/transaction-label";
 import { formatTableDateTime } from "@/lib/utils";
-import { db } from "@repo/db";
-
-const WALLET_OPERATORS = [
-  "MANUAL_CREDIT",
-  "MANUAL_DEBIT",
-  "FUNDS_RECEIVED",
-  "FUNDS_SENT",
-] as const;
 
 function statusColor(status: string): "success" | "warning" | "danger" | "default" {
   if (status === "SUCCESS" || status === "APPROVED") return "success";
@@ -30,40 +20,24 @@ function statusColor(status: string): "success" | "warning" | "danger" | "defaul
 }
 
 export default async function RetailerFundsPage() {
-  const retailer = await requireRetailer();
-
-  const [walletTx, fundRequests] = await Promise.all([
-    db
-      .select({
-        id: transaction.id,
-        amount: transaction.amount,
-        status: transaction.status,
-        operator: transaction.operator,
-        apiMessage: transaction.apiMessage,
-        createdAt: transaction.createdAt,
-      })
-      .from(transaction)
-      .where(
-        and(
-          eq(transaction.userId, retailer.id),
-          inArray(transaction.operator, [...WALLET_OPERATORS]),
-        ),
-      )
-      .orderBy(desc(transaction.createdAt))
-      .limit(30),
-    db
-      .select({
-        id: fundRequest.id,
-        amount: fundRequest.amount,
-        remarks: fundRequest.remarks,
-        status: fundRequest.status,
-        createdAt: fundRequest.createdAt,
-      })
-      .from(fundRequest)
-      .where(eq(fundRequest.retailerId, retailer.id))
-      .orderBy(desc(fundRequest.createdAt))
-      .limit(30),
-  ]);
+  const { hasDistributor, walletTx, fundRequests } = await apiGet<{
+    hasDistributor: boolean;
+    walletTx: {
+      id: string;
+      amount: number;
+      status: string;
+      operator: string;
+      apiMessage: string | null;
+      createdAt: string;
+    }[];
+    fundRequests: {
+      id: string;
+      amount: number;
+      remarks: string | null;
+      status: string;
+      createdAt: string;
+    }[];
+  }>("/api/web/retailer/funds");
 
   const history = [
     ...walletTx.map((row) => ({
@@ -73,7 +47,7 @@ export default async function RetailerFundsPage() {
       subtitle: null as string | null,
       amount: row.amount,
       status: row.status,
-      createdAt: row.createdAt.toISOString(),
+      createdAt: row.createdAt,
     })),
     ...fundRequests.map((row) => ({
       id: row.id,
@@ -81,12 +55,12 @@ export default async function RetailerFundsPage() {
       title: "Fund request",
       subtitle:
         row.remarks ||
-        (retailer.distributorId
+        (hasDistributor
           ? "Awaiting distributor response"
           : "Awaiting administrator response"),
       amount: row.amount,
       status: row.status,
-      createdAt: row.createdAt.toISOString(),
+      createdAt: row.createdAt,
     })),
   ].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
 
@@ -97,13 +71,13 @@ export default async function RetailerFundsPage() {
           Funds
         </h1>
         <p className="mt-1 text-sm text-muted">
-          {retailer.distributorId
+          {hasDistributor
             ? "Request wallet funds from your distributor and track updates."
             : "Request wallet funds from the administrator and track updates."}
         </p>
       </div>
 
-      <RetailerFundRequestForm routedToAdmin={!retailer.distributorId} />
+      <RetailerFundRequestForm routedToAdmin={!hasDistributor} />
 
       <AdminTableCard
         description="Wallet movements and fund request updates."

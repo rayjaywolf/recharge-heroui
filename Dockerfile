@@ -1,4 +1,5 @@
-# Recharge API (Hono) — built from the pnpm monorepo root for Koyeb / any container host.
+# Recharge API (Hono), built from the pnpm monorepo root. Production runs it on the
+# VPS via infra/vps/deploy.sh (blue/green on ports 8080/8081 behind Caddy).
 FROM node:22-alpine
 
 RUN corepack enable && corepack prepare pnpm@11.1.1 --activate
@@ -21,9 +22,8 @@ COPY packages packages
 WORKDIR /app/apps/api
 
 ENV NODE_ENV=production
-ENV PORT=8000
+ENV PORT=8080
 
-# Koyeb sets PORT at runtime (defaults to 8000 on Koyeb)
-EXPOSE 8000
+EXPOSE 8080
 
 CMD ["pnpm", "start"]

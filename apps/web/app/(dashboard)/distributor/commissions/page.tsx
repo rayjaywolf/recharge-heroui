@@ -1,29 +1,24 @@
-import { asc } from "drizzle-orm";
 import { Table } from "@heroui/react";
-import { commissionRule, db } from "@repo/db";
 
 import {
   AdminTableCard,
   AdminTableEmpty,
 } from "@/components/admin/admin-table-card";
-import { requireDistributor } from "@/lib/distributor-retailers";
+import { apiGet } from "@/lib/api";
 
 function formatPercent(value: number) {
   return `${value.toFixed(2)}%`;
 }
 
 export default async function DistributorCommissionsPage() {
-  await requireDistributor();
-
-  const rules = await db
-    .select({
-      id: commissionRule.id,
-      operator: commissionRule.operator,
-      distributorMargin: commissionRule.distributorMargin,
-      retailerMargin: commissionRule.retailerMargin,
-    })
-    .from(commissionRule)
-    .orderBy(asc(commissionRule.operator));
+  const { rules } = await apiGet<{
+    rules: {
+      id: string;
+      operator: string;
+      distributorMargin: number;
+      retailerMargin: number;
+    }[];
+  }>("/api/web/distributor/commissions");
 
   return (
     <div className="space-y-6">

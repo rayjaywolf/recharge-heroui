@@ -1,0 +1,60 @@
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    network_mode: host
+    command: caddy run --config /etc/caddy/site/Caddyfile --adapter caddyfile
+    volumes:
+      - .:/etc/caddy/site:ro
+      - /etc/neocharge/ops-auth.caddy:/etc/caddy/ops-auth.caddy:ro
+      - caddy_data:/data
+      - caddy_config:/config
+  postgres:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    network_mode: host
+    shm_size: 256mb
+    env_file: /etc/neocharge/postgres.env
+    command: postgres -c listen_addresses=127.0.0.1 -c shared_buffers=512MB -c effective_cache_size=2GB
+    volumes:
+      - /var/lib/neocharge/postgres:/var/lib/postgresql
+  api-blue: &api
+    image: neocharge-api:live
+    profiles: [api]
+    depends_on:
+      - postgres
+    restart: unless-stopped
+    network_mode: host
+    stop_grace_period: 15m
+    env_file: /etc/neocharge/api.env
+    environment:
+      PORT: "8080"
+  api-green:
+    <<: *api
+    environment:
+      PORT: "8081"
+  dozzle:
+    image: amir20/dozzle:latest
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      DOZZLE_ADDR: 127.0.0.1:8090
+      DOZZLE_BASE: /ops
+      DOZZLE_NO_ANALYTICS: "true"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+  deploys:
+    image: busybox:stable
+    command: tail -n 500 -F /log/deploys.log
+    restart: unless-stopped
+    volumes:
+      - /var/log/neocharge:/log:ro
+  backups:
+    image: busybox:stable
+    command: tail -n 500 -F /log/backups.log
+    restart: unless-stopped
+    volumes:
+      - /var/log/neocharge:/log:ro
+volumes:
+  caddy_data:
+  caddy_config:

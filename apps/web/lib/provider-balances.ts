@@ -1,16 +1,23 @@
-import type { ProviderBalanceResult } from "@repo/server/provider-balances";
-import { serverApiFetch } from "@/lib/server-api";
+import { apiGet } from "@/lib/api";
+
+export type ProviderBalanceResult = {
+  id: string;
+  label: string;
+  status: string;
+  balance: number | null;
+  detail?: string;
+};
 
 export async function getAllProviderBalances(): Promise<ProviderBalanceResult[]> {
-  const response = await serverApiFetch("/api/admin/provider-balances");
-
-  if (!response.ok) {
-    throw new Error("Failed to fetch provider balances.");
-  }
-
-  const payload = (await response.json()) as { balances?: ProviderBalanceResult[] };
+  const payload = await apiGet<{ balances?: ProviderBalanceResult[] }>(
+    "/api/admin/provider-balances",
+  );
   return payload.balances ?? [];
 }
 
-export type { ProviderBalanceResult } from "@repo/server/provider-balances";
-export { formatProviderBalance } from "@repo/server/provider-balances";
+export function formatProviderBalance(amount: number): string {
+  return `₹${amount.toLocaleString("en-IN", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
+}

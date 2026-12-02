@@ -1,6 +1,4 @@
-import { and, eq, isNull } from "drizzle-orm";
 import { Hono } from "hono";
-import { db, notification } from "@repo/db";
 import {
   deleteNotificationsByIds,
   getUnreadNotificationCount,
@@ -43,37 +41,6 @@ notificationRoutes.get(
       return c.json({ count });
     } catch (error) {
       console.error("Unread notification count error:", error);
-      return c.json({ error: "Internal server error" }, 500);
-    }
-  },
-);
-
-notificationRoutes.patch(
-  "/api/notifications/:id/read",
-  requireSession,
-  async (c) => {
-    try {
-      const session = c.get("session");
-      const notificationId = c.req.param("id");
-
-      const [updated] = await db
-        .update(notification)
-        .set({ readAt: new Date() })
-        .where(
-          and(
-            eq(notification.id, notificationId),
-            eq(notification.userId, session.user.id),
-          ),
-        )
-        .returning({ id: notification.id });
-
-      if (!updated) {
-        return c.json({ error: "Notification not found." }, 404);
-      }
-
-      return c.json({ success: true });
-    } catch (error) {
-      console.error("Mark notification read error:", error);
       return c.json({ error: "Internal server error" }, 500);
     }
   },
@@ -122,28 +89,3 @@ notificationRoutes.delete("/api/notifications", requireSession, async (c) => {
     return c.json({ error: "Internal server error" }, 500);
   }
 });
-
-notificationRoutes.patch(
-  "/api/notifications/read-all",
-  requireSession,
-  async (c) => {
-    try {
-      const session = c.get("session");
-
-      await db
-        .update(notification)
-        .set({ readAt: new Date() })
-        .where(
-          and(
-            eq(notification.userId, session.user.id),
-            isNull(notification.readAt),
-          ),
-        );
-
-      return c.json({ success: true });
-    } catch (error) {
-      console.error("Mark all notifications read error:", error);
-      return c.json({ error: "Internal server error" }, 500);
-    }
-  },
-);

@@ -1,11 +1,8 @@
-import { and, eq } from "drizzle-orm";
 import Link from "next/link";
-import { notFound } from "next/navigation";
 import { Chip } from "@heroui/react";
-import { db, dispute, transaction } from "@repo/db";
 
 import { Money } from "@/components/money";
-import { requireRetailer } from "@/lib/retailer-auth";
+import { apiGet } from "@/lib/api";
 import { formatTableDateTime } from "@/lib/utils";
 
 export default async function RetailerDisputeDetailPage({
@@ -13,33 +10,26 @@ export default async function RetailerDisputeDetailPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  const retailer = await requireRetailer();
   const { id } = await params;
 
-  const row = await db
-    .select({
-      id: dispute.id,
-      subject: dispute.subject,
-      message: dispute.message,
-      status: dispute.status,
-      adminNote: dispute.adminNote,
-      createdAt: dispute.createdAt,
-      resolvedAt: dispute.resolvedAt,
-      transactionId: dispute.transactionId,
-      operator: transaction.operator,
-      targetPhone: transaction.targetPhone,
-      amount: transaction.amount,
-      transactionStatus: transaction.status,
-      apiReferenceId: transaction.apiReferenceId,
-      apiMessage: transaction.apiMessage,
-    })
-    .from(dispute)
-    .innerJoin(transaction, eq(dispute.transactionId, transaction.id))
-    .where(and(eq(dispute.id, id), eq(transaction.userId, retailer.id)))
-    .limit(1);
-
-  const detail = row[0];
-  if (!detail) notFound();
+  const { detail } = await apiGet<{
+    detail: {
+      id: string;
+      subject: string;
+      message: string;
+      status: string;
+      adminNote: string | null;
+      createdAt: string;
+      resolvedAt: string | null;
+      transactionId: string;
+      operator: string;
+      targetPhone: string;
+      amount: number;
+      transactionStatus: string;
+      apiReferenceId: string | null;
+      apiMessage: string | null;
+    };
+  }>(`/api/web/retailer/support/${encodeURIComponent(id)}`);
 
   return (
     <div className="space-y-6">

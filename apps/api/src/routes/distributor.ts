@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, notInArray, or } from "drizzle-orm";
+import { and, eq, gte, notInArray, or } from "drizzle-orm";
 import { Hono } from "hono";
 import { createId, db, dispute, fundRequest, transaction, user } from "@repo/db";
 import { auth } from "@repo/server/auth";
@@ -206,44 +206,6 @@ distributorRoutes.post("/api/distributor/retailer", requireDistributor, async (c
       },
       500,
     );
-  }
-});
-
-distributorRoutes.get("/api/distributor/disputes", requireDistributor, async (c) => {
-  try {
-    const session = c.get("session");
-
-    const rows = await db
-      .select({
-        id: dispute.id,
-        transactionId: dispute.transactionId,
-        subject: dispute.subject,
-        message: dispute.message,
-        status: dispute.status,
-        adminNote: dispute.adminNote,
-        createdAt: dispute.createdAt,
-        resolvedAt: dispute.resolvedAt,
-        transactionStatus: transaction.status,
-        operator: transaction.operator,
-        amount: transaction.amount,
-        targetPhone: transaction.targetPhone,
-        apiReferenceId: transaction.apiReferenceId,
-      })
-      .from(dispute)
-      .innerJoin(transaction, eq(dispute.transactionId, transaction.id))
-      .where(eq(dispute.distributorId, session.user.id))
-      .orderBy(desc(dispute.createdAt));
-
-    return c.json({
-      disputes: rows.map((row) => ({
-        ...row,
-        createdAt: row.createdAt.toISOString(),
-        resolvedAt: row.resolvedAt ? row.resolvedAt.toISOString() : null,
-      })),
-    });
-  } catch (error) {
-    console.error("List distributor disputes error:", error);
-    return c.json({ error: "Internal server error" }, 500);
   }
 });
 

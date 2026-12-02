@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, ne, sql } from "drizzle-orm";
+import { and, asc, eq, gte, ne, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import {
   commissionRule,
@@ -999,53 +999,6 @@ adminRoutes.post("/api/admin/users/config", requireAdmin, async (c) => {
   }
 });
 
-adminRoutes.get("/api/admin/disputes", requireAdmin, async (c) => {
-  try {
-    const { searchParams } = new URL(c.req.url);
-    const statusParam = searchParams.get("status");
-    const status =
-      statusParam === "PENDING" || statusParam === "RESOLVED"
-        ? statusParam
-        : "ALL";
-
-    const rows = await db
-      .select({
-        id: dispute.id,
-        distributorId: transaction.userId,
-        distributorName: user.name,
-        transactionId: dispute.transactionId,
-        subject: dispute.subject,
-        message: dispute.message,
-        status: dispute.status,
-        adminNote: dispute.adminNote,
-        createdAt: dispute.createdAt,
-        resolvedAt: dispute.resolvedAt,
-        resolvedBy: dispute.resolvedBy,
-        transactionStatus: transaction.status,
-        operator: transaction.operator,
-        amount: transaction.amount,
-        targetPhone: transaction.targetPhone,
-        apiReferenceId: transaction.apiReferenceId,
-      })
-      .from(dispute)
-      .innerJoin(transaction, eq(dispute.transactionId, transaction.id))
-      .innerJoin(user, eq(transaction.userId, user.id))
-      .where(status === "ALL" ? undefined : eq(dispute.status, status))
-      .orderBy(desc(dispute.createdAt));
-
-    return c.json({
-      disputes: rows.map((row) => ({
-        ...row,
-        createdAt: row.createdAt.toISOString(),
-        resolvedAt: row.resolvedAt ? row.resolvedAt.toISOString() : null,
-      })),
-    });
-  } catch (error) {
-    console.error("List admin disputes error:", error);
-    return c.json({ error: "Internal server error" }, 500);
-  }
-});
-
 adminRoutes.patch("/api/admin/disputes/:id/resolve", requireAdmin, async (c) => {
   try {
     const adminUser = c.get("dbUser");
@@ -1246,23 +1199,6 @@ adminRoutes.put("/api/admin/operator-providers/backup", requireAdmin, async (c) 
     return c.json({ error: message }, 400);
   }
 });
-
-adminRoutes.delete(
-  "/api/admin/operator-providers/:operator",
-  requireAdmin,
-  async (c) => {
-    try {
-      const key = normalizeOperatorKey(c.req.param("operator"));
-      await db
-        .delete(operatorProviderConfig)
-        .where(eq(operatorProviderConfig.operator, key));
-      return c.json({ success: true });
-    } catch (error) {
-      console.error("Delete operator provider error:", error);
-      return c.json({ error: "Internal server error" }, 500);
-    }
-  },
-);
 
 adminRoutes.post("/api/admin/commissions", requireAdmin, async (c) => {
   try {

@@ -5,11 +5,14 @@ import type { AppVariables } from "./middleware";
 
 import { authRoutes } from "./routes/auth";
 import { adminRoutes } from "./routes/admin";
-import { balanceRoutes } from "./routes/balance";
 import { distributorRoutes } from "./routes/distributor";
 import { rechargeRoutes } from "./routes/recharge";
 import { notificationRoutes } from "./routes/notifications";
 import { retailerRoutes } from "./routes/retailer";
+import { webAdminRoutes } from "./routes/web-admin";
+import { webCommonRoutes } from "./routes/web-common";
+import { webDistributorRoutes } from "./routes/web-distributor";
+import { webRetailerRoutes } from "./routes/web-retailer";
 
 function parseOriginList(value: string | undefined): string[] {
   if (!value?.trim()) return [];
@@ -65,10 +68,13 @@ app.get("/health", (c) => c.json({ ok: true }));
 
 app.route("/", authRoutes);
 app.route("/", adminRoutes);
-app.route("/", balanceRoutes);
 app.route("/", distributorRoutes);
 app.route("/", rechargeRoutes);
 app.route("/", retailerRoutes);
 app.route("/", notificationRoutes);
+app.route("/", webCommonRoutes);
+app.route("/", webAdminRoutes);
+app.route("/", webDistributorRoutes);
+app.route("/", webRetailerRoutes);
 
 export default app;

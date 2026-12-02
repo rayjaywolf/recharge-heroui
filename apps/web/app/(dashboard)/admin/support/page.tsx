@@ -1,36 +1,13 @@
-import { desc, eq } from "drizzle-orm";
-import { db, dispute, transaction, user } from "@repo/db";
-
 import {
   AdminDisputesTableCard,
   type AdminDisputeRow,
 } from "@/components/admin/admin-disputes-table";
+import { apiGet } from "@/lib/api";
 
 export default async function AdminSupportPage() {
-  const rows = await db
-    .select({
-      id: dispute.id,
-      retailerId: transaction.userId,
-      retailerName: user.name,
-      transactionId: dispute.transactionId,
-      subject: dispute.subject,
-      status: dispute.status,
-      createdAt: dispute.createdAt,
-      operator: transaction.operator,
-      amount: transaction.amount,
-      targetPhone: transaction.targetPhone,
-    })
-    .from(dispute)
-    .innerJoin(transaction, eq(dispute.transactionId, transaction.id))
-    .innerJoin(user, eq(transaction.userId, user.id))
-    .orderBy(desc(dispute.status), desc(dispute.createdAt));
-
-  const initialRows: AdminDisputeRow[] = rows.map((row) => ({
-    ...row,
-    status: row.status as "PENDING" | "RESOLVED",
-    createdAt: row.createdAt.toISOString(),
-    resolvedAt: row.resolvedAt ? row.resolvedAt.toISOString() : null,
-  }));
+  const { rows: initialRows } = await apiGet<{ rows: AdminDisputeRow[] }>(
+    "/api/web/admin/support",
+  );
 
   return (
     <div className="space-y-6">

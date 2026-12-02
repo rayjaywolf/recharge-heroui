@@ -1,31 +1,16 @@
-import { asc } from "drizzle-orm";
-import { db, operatorProviderConfig } from "@repo/db";
-
 import { ProviderBalancesCard } from "@/components/admin/provider-balances-card";
 import {
   OperatorProvidersTable,
   type OperatorProviderRow,
 } from "@/components/admin/operator-providers-table";
-import { syncOperatorProviderConfigsFromCommissionRules } from "@/lib/operator-provider";
+import { apiGet } from "@/lib/api";
 import { getAllProviderBalances } from "@/lib/provider-balances";
 
 export default async function AdminApiPage() {
-  await syncOperatorProviderConfigsFromCommissionRules();
-
-  const providerBalances = await getAllProviderBalances();
-
-  const configs = await db
-    .select()
-    .from(operatorProviderConfig)
-    .orderBy(asc(operatorProviderConfig.operator));
-
-  const rows: OperatorProviderRow[] = configs.map((c) => ({
-    id: c.id,
-    operator: c.operator,
-    provider: c.provider,
-    backupProvider: c.backupProvider,
-    backupProvider2: c.backupProvider2,
-  }));
+  const [providerBalances, { rows }] = await Promise.all([
+    getAllProviderBalances(),
+    apiGet<{ rows: OperatorProviderRow[] }>("/api/web/admin/operator-providers"),
+  ]);
 
   return (
     <div className="space-y-6">

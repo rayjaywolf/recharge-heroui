@@ -1,4 +1,3 @@
-import { and, asc, count, eq, notInArray, sum } from "drizzle-orm";
 import {
   ArrowLeft,
   ArrowRightLeft,
@@ -6,11 +5,7 @@ import {
   Users,
   Wallet,
 } from "lucide-react";
-import { notFound } from "next/navigation";
 import { Card, Chip, Link as HeroLink, Table } from "@heroui/react";
-import { commissionRule, db, retailerCommissionOverride, transaction, user } from "@repo/db";
-import { getUserEarnings } from "@repo/server/user-earnings";
-import { RECHARGE_EXCLUDED_OPERATORS } from "@/lib/transaction-filters";
 
 import {
   AdminTableCard,
@@ -25,6 +20,7 @@ import { StatCard } from "@/components/admin/stat-card";
 import { TransactionStatusChip } from "@/components/admin/transaction-status-chip";
 import { AccountStatusChip } from "@/components/status-chip";
 import { ACCOUNT_STATUS_META } from "@repo/shared/status-machines";
+import { apiGet } from "@/lib/api";
 import { formatInr } from "@/lib/format-money";
 import { getDisplayEmail, getDisplayPhone } from "@/lib/phone";
 import { formatRechargeProvider } from "@/lib/recharge-provider";
@@ -38,104 +34,56 @@ export default async function AdminUserDetailPage({
 }) {
   const { id } = await params;
 
-  const found = await db.query.user.findFirst({
-    where: eq(user.id, id),
-    with: {
-      distributor: { columns: { id: true, name: true } },
-      retailers: { columns: { id: true } },
+  const {
+    user: found,
+    allTimeVolume,
+    transactionCount,
+    lifetimeEarnings,
+    commissionOverrideRows,
+  } = await apiGet<{
+    user: {
+      id: string;
+      name: string;
+      storeName: string | null;
+      email: string | null;
+      phoneNumber: string | null;
+      whatsappNumber: string | null;
+      role: string;
+      balance: number;
+      accountStatus: "PENDING" | "APPROVED" | "REJECTED" | "SUSPENDED";
+      createdAt: string;
+      address: string | null;
+      state: string | null;
+      pincode: string | null;
+      businessType: string | null;
+      panNumber: string | null;
+      gstNumber: string | null;
+      distributor: { id: string; name: string } | null;
+      retailers: { id: string }[];
       transactions: {
-        orderBy: (transactions, { desc }) => [desc(transactions.createdAt)],
-        limit: 20,
-      },
-    },
-  });
-
-  if (!found) notFound();
-
-  const rechargeFilter = notInArray(transaction.operator, [
-    ...RECHARGE_EXCLUDED_OPERATORS,
-  ]);
-
-  const successRechargeFilter = and(
-    eq(transaction.userId, id),
-    eq(transaction.status, "SUCCESS"),
-    rechargeFilter,
-  );
-
-  const [[volumeRow], [txCountRow], lifetimeEarnings] = await Promise.all([
-    db
-      .select({ total: sum(transaction.amount) })
-      .from(transaction)
-      .where(successRechargeFilter),
-    db.select({ total: count() }).from(transaction).where(successRechargeFilter),
-    getUserEarnings(db, id),
-  ]);
-
-  const allTimeVolume = Number(volumeRow?.total ?? 0);
-  const transactionCount = txCountRow?.total ?? 0;
+        id: string;
+        createdAt: string;
+        operator: string;
+        targetPhone: string;
+        amount: number;
+        provider: string;
+        status: string;
+        apiReferenceId: string | null;
+      }[];
+    };
+    allTimeVolume: number;
+    transactionCount: number;
+    lifetimeEarnings: number;
+    commissionOverrideRows: RetailerCommissionRuleRow[];
+  }>(`/api/web/admin/users/${encodeURIComponent(id)}`);
 
   const accountStatusMeta = ACCOUNT_STATUS_META[found.accountStatus];
 
   const contactPhone = getDisplayPhone(found);
   const contactEmail = getDisplayEmail(found.email);
-  const memberSince = found.createdAt.toLocaleDateString("en-IN", {
+  const memberSince = new Date(found.createdAt).toLocaleDateString("en-IN", {
     dateStyle: "medium",
   });
-
-  let commissionOverrideRows: RetailerCommissionRuleRow[] = [];
-  if (found.role === "RETAILER") {
-    const [globalRules, overrides] = await Promise.all([
-      db.select().from(commissionRule).orderBy(asc(commissionRule.operator)),
-      db
-        .select()
-        .from(retailerCommissionOverride)
-        .where(eq(retailerCommissionOverride.userId, id)),
-    ]);
-
-    const overrideByOperator = new Map(
-      overrides.map((row) => [row.operator, row]),
-    );
-
-    commissionOverrideRows = globalRules.map((rule) => {
-      const override = overrideByOperator.get(rule.operator);
-      const effective = override
-        ? {
-            providerMargin: override.providerMargin,
-            adminMargin: override.adminMargin,
-            distributorMargin: override.distributorMargin,
-            retailerMargin: override.retailerMargin,
-          }
-        : {
-            providerMargin: rule.providerMargin,
-            adminMargin: rule.adminMargin,
-            distributorMargin: rule.distributorMargin,
-            retailerMargin: rule.retailerMargin,
-          };
-
-      return {
-        operator: rule.operator,
-        defaultRuleId: rule.id,
-        default: {
-          providerMargin: rule.providerMargin,
-          adminMargin: rule.adminMargin,
-          distributorMargin: rule.distributorMargin,
-          retailerMargin: rule.retailerMargin,
-        },
-        override: override
-          ? {
-              id: override.id,
-              providerMargin: override.providerMargin,
-              adminMargin: override.adminMargin,
-              distributorMargin: override.distributorMargin,
-              retailerMargin: override.retailerMargin,
-              updatedAt: override.updatedAt.toISOString(),
-            }
-          : null,
-        effective,
-        isOverridden: Boolean(override),
-      };
-    });
-  }
 
   return (
     <div className="space-y-6">

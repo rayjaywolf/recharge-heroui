@@ -1,9 +1,5 @@
-import { headers } from "next/headers";
-import { redirect } from "next/navigation";
-import { listNotificationsForUser } from "@repo/server/notifications";
-
 import { NotificationsList } from "@/components/notifications/notifications-list";
-import { auth } from "@/lib/auth";
+import { apiGet } from "@/lib/api";
 import {
   toNotificationListItems,
   type NotificationListItem,
@@ -11,18 +7,12 @@ import {
 import { requireDistributor } from "@/lib/distributor-retailers";
 
 export default async function DistributorNotificationsPage() {
-  const session = await auth.api.getSession({
-    headers: await headers(),
-  });
-
-  if (!session) {
-    redirect("/login");
-  }
-
   await requireDistributor();
 
-  const rows = await listNotificationsForUser(session.user.id, 50);
-  const initialItems: NotificationListItem[] = toNotificationListItems(rows);
+  const { notifications } = await apiGet<{
+    notifications: Parameters<typeof toNotificationListItems>[0];
+  }>("/api/notifications?limit=50");
+  const initialItems: NotificationListItem[] = toNotificationListItems(notifications);
 
   return (
     <div className="space-y-6">

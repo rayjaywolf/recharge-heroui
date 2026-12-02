@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, inArray, lt, lte, notInArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, lt, lte, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import {
   commissionRule,
@@ -56,14 +56,8 @@ import {
   getRetailerTopAmounts,
   invalidateRetailerTopAmountsCache,
 } from "@repo/server/retailer-top-amounts-cache";
+import { rechargeOnly } from "../queries/retailer";
 import { requireSession, type AppVariables } from "../middleware";
-
-const EXCLUDED_OPERATORS = [
-  "MANUAL_CREDIT",
-  "MANUAL_DEBIT",
-  "FUNDS_SENT",
-  "FUNDS_RECEIVED",
-];
 
 export const rechargeRoutes = new Hono<{ Variables: AppVariables }>();
 
@@ -273,7 +267,7 @@ rechargeRoutes.get("/api/recharge/recent", requireSession, async (c) => {
       .where(
         and(
           eq(transaction.userId, session.user.id),
-          notInArray(transaction.operator, EXCLUDED_OPERATORS),
+          rechargeOnly(),
         ),
       )
       .orderBy(desc(transaction.createdAt))
@@ -345,7 +339,7 @@ rechargeRoutes.get("/api/recharge/transactions", requireSession, async (c) => {
       .where(
         and(
           eq(transaction.userId, session.user.id),
-          notInArray(transaction.operator, EXCLUDED_OPERATORS),
+          rechargeOnly(),
           gte(transaction.createdAt, start),
           lte(transaction.createdAt, end),
         ),

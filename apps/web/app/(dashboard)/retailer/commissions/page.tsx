@@ -1,50 +1,24 @@
-import { asc, eq } from "drizzle-orm";
 import { Chip, Table } from "@heroui/react";
-import { commissionRule, db, retailerCommissionOverride } from "@repo/db";
 
 import {
   AdminTableCard,
   AdminTableEmpty,
 } from "@/components/admin/admin-table-card";
-import { requireRetailer } from "@/lib/retailer-auth";
+import { apiGet } from "@/lib/api";
 
 function formatPercent(value: number) {
   return `${value.toFixed(2)}%`;
 }
 
 export default async function RetailerCommissionsPage() {
-  const retailer = await requireRetailer();
-
-  const [rules, overrides] = await Promise.all([
-    db
-      .select({
-        id: commissionRule.id,
-        operator: commissionRule.operator,
-        retailerMargin: commissionRule.retailerMargin,
-      })
-      .from(commissionRule)
-      .orderBy(asc(commissionRule.operator)),
-    db
-      .select({
-        operator: retailerCommissionOverride.operator,
-        retailerMargin: retailerCommissionOverride.retailerMargin,
-      })
-      .from(retailerCommissionOverride)
-      .where(eq(retailerCommissionOverride.userId, retailer.id)),
-  ]);
-
-  const overrideByOperator = new Map(
-    overrides.map((row) => [row.operator, row.retailerMargin]),
-  );
-
-  const rows = rules.map((rule) => {
-    const customMargin = overrideByOperator.get(rule.operator);
-    return {
-      ...rule,
-      retailerMargin: customMargin ?? rule.retailerMargin,
-      isCustom: customMargin != null,
-    };
-  });
+  const { rows } = await apiGet<{
+    rows: {
+      id: string;
+      operator: string;
+      retailerMargin: number;
+      isCustom: boolean;
+    }[];
+  }>("/api/web/retailer/commissions");
 
   return (
     <div className="space-y-6">

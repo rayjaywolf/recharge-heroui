@@ -1,8 +1,5 @@
-import { and, count, eq, notInArray, sum } from "drizzle-orm";
 import { ArrowLeft, ArrowRightLeft, ShieldAlert, Wallet } from "lucide-react";
-import { notFound } from "next/navigation";
 import { Card, Chip, Link as HeroLink, Table } from "@heroui/react";
-import { db, transaction, user } from "@repo/db";
 
 import {
   AdminTableCard,
@@ -13,10 +10,9 @@ import { retailerCanReceiveFunds } from "@/components/distributor/retailer-statu
 import { Money } from "@/components/money";
 import { StatCard } from "@/components/admin/stat-card";
 import { TransactionStatusChip } from "@/components/admin/transaction-status-chip";
-import { requireDistributor } from "@/lib/distributor-retailers";
+import { apiGet } from "@/lib/api";
 import { formatInr } from "@/lib/format-money";
 import { getDisplayEmail, getDisplayPhone } from "@/lib/phone";
-import { RECHARGE_EXCLUDED_OPERATORS } from "@/lib/transaction-filters";
 import { transactionLabel } from "@/lib/transaction-label";
 import { formatTableDateTime } from "@/lib/utils";
 
@@ -46,46 +42,43 @@ export default async function DistributorRetailerDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const distributor = await requireDistributor();
-
-  const found = await db.query.user.findFirst({
-    where: eq(user.id, id),
-    with: {
+  const { retailer: found, allTimeVolume, transactionCount } = await apiGet<{
+    retailer: {
+      id: string;
+      name: string;
+      storeName: string | null;
+      email: string | null;
+      phoneNumber: string | null;
+      whatsappNumber: string | null;
+      balance: number;
+      accountStatus: "PENDING" | "APPROVED" | "REJECTED" | "SUSPENDED";
+      createdAt: string;
+      distributorId: string | null;
+      address: string | null;
+      state: string | null;
+      pincode: string | null;
+      businessType: string | null;
+      earnings: number;
+      aadharNumber: string | null;
+      panNumber: string | null;
+      gstNumber: string | null;
       transactions: {
-        orderBy: (transactions, { desc }) => [desc(transactions.createdAt)],
-        limit: 20,
-      },
-    },
-  });
-
-  if (!found || found.distributorId !== distributor.id) {
-    notFound();
-  }
-
-  const rechargeFilter = notInArray(transaction.operator, [
-    ...RECHARGE_EXCLUDED_OPERATORS,
-  ]);
-
-  const successRechargeFilter = and(
-    eq(transaction.userId, id),
-    eq(transaction.status, "SUCCESS"),
-    rechargeFilter,
-  );
-
-  const [[volumeRow], [txCountRow]] = await Promise.all([
-    db
-      .select({ total: sum(transaction.amount) })
-      .from(transaction)
-      .where(successRechargeFilter),
-    db.select({ total: count() }).from(transaction).where(successRechargeFilter),
-  ]);
-
-  const allTimeVolume = Number(volumeRow?.total ?? 0);
-  const transactionCount = txCountRow?.total ?? 0;
+        id: string;
+        createdAt: string;
+        operator: string;
+        targetPhone: string;
+        amount: number;
+        status: string;
+        apiReferenceId: string | null;
+      }[];
+    };
+    allTimeVolume: number;
+    transactionCount: number;
+  }>(`/api/web/distributor/retailers/${encodeURIComponent(id)}`);
 
   const contactPhone = getDisplayPhone(found);
   const contactEmail = getDisplayEmail(found.email);
-  const memberSince = found.createdAt.toLocaleDateString("en-IN", {
+  const memberSince = new Date(found.createdAt).toLocaleDateString("en-IN", {
     dateStyle: "medium",
   });
 

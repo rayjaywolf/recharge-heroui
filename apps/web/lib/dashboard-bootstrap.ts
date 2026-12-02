@@ -1,4 +1,4 @@
-import { serverApiFetch } from "@/lib/server-api";
+import { apiFetch } from "@/lib/api";
 
 export type DashboardBootstrap = {
   user: {
@@ -21,7 +21,7 @@ export type DashboardBootstrap = {
 };
 
 export async function getDashboardBootstrap(): Promise<DashboardBootstrap> {
-  const response = await serverApiFetch("/api/dashboard/bootstrap");
+  const response = await apiFetch("/api/dashboard/bootstrap");
 
   if (response.status === 401) {
     throw new Error("UNAUTHORIZED");
