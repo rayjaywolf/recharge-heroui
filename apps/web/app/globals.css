@@ -178,6 +178,39 @@
     font-family: var(--font-sans);
   }
 
+  html {
+    /* Buttons have their own pressed state; hide the browser's gray flash. */
+    -webkit-tap-highlight-color: transparent;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+
+  /* No double-tap zoom delay, and long-press doesn't select button labels. */
+  button,
+  a,
+  [role="button"] {
+    touch-action: manipulation;
+  }
+
+  button,
+  [role="button"] {
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  /*
+   * Provider references and error messages can be one long word. Let them wrap
+   * instead of pushing the page sideways. Tables scroll on their own.
+   */
+  main {
+    overflow-wrap: anywhere;
+  }
+
+  main table,
+  main button {
+    overflow-wrap: normal;
+  }
+
   body {
     @apply min-h-svh bg-background text-foreground antialiased;
   }

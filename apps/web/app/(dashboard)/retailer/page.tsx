@@ -1,17 +1,14 @@
 import { Activity, ArrowRight, CheckCircle2, TrendingUp, Wallet } from "lucide-react";
-import { Link, Table } from "@heroui/react";
+import { Link } from "@heroui/react";
 
 import {
   AdminTableCard,
   AdminTableEmpty,
 } from "@/components/admin/admin-table-card";
 import { StatCard } from "@/components/admin/stat-card";
-import { TransactionStatusChip } from "@/components/admin/transaction-status-chip";
-import { Money } from "@/components/money";
 import { formatInr } from "@/lib/format-money";
+import { RetailerRecentTransactionsTable } from "@/components/retailer/retailer-recent-transactions-table";
 import { apiGet } from "@/lib/api";
-import { operatorLabel, targetPhoneLabel } from "@/lib/transaction-label";
-import { formatTableDateTime } from "@/lib/utils";
 
 export default async function RetailerOverviewPage() {
   const {
@@ -73,7 +70,7 @@ export default async function RetailerOverviewPage() {
           value={formatInr(balance)}
         />
         <StatCard
-          description={`${formatInr(todaysVolume)} today · ${String(totalRecharges)} successful`}
+          description={`${formatInr(todaysVolume)} today · ${totalRecharges.toLocaleString("en-IN")} successful`}
           icon={Activity}
           title="Recharge volume"
           trendPercent={volumeTrend}
@@ -111,40 +108,7 @@ export default async function RetailerOverviewPage() {
         {recentLedger.length === 0 ? (
           <AdminTableEmpty message="No recent transactions yet." />
         ) : (
-          <Table>
-            <Table.ScrollContainer>
-              <Table.Content aria-label="Recent transactions" className="min-w-[560px]">
-                <Table.Header>
-                  <Table.Column isRowHeader>Time</Table.Column>
-                  <Table.Column>Type</Table.Column>
-                  <Table.Column>Phone</Table.Column>
-                  <Table.Column>Amount</Table.Column>
-                  <Table.Column>Status</Table.Column>
-                </Table.Header>
-                <Table.Body>
-                  {recentLedger.map((tx) => (
-                    <Table.Row key={tx.id} className="whitespace-nowrap">
-                      <Table.Cell className="whitespace-nowrap text-sm text-muted">
-                        {formatTableDateTime(tx.createdAt)}
-                      </Table.Cell>
-                      <Table.Cell className="font-medium">
-                        {operatorLabel(tx.operator)}
-                      </Table.Cell>
-                      <Table.Cell className="font-mono text-sm text-muted">
-                        {targetPhoneLabel(tx.targetPhone)}
-                      </Table.Cell>
-                      <Table.Cell className="font-semibold">
-                        <Money amount={tx.amount} />
-                      </Table.Cell>
-                      <Table.Cell>
-                        <TransactionStatusChip status={tx.status} />
-                      </Table.Cell>
-                    </Table.Row>
-                  ))}
-                </Table.Body>
-              </Table.Content>
-            </Table.ScrollContainer>
-          </Table>
+          <RetailerRecentTransactionsTable rows={recentLedger} />
         )}
       </AdminTableCard>
     </div>

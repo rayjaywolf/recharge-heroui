@@ -5,7 +5,7 @@ import {
   Users,
   Wallet,
 } from "lucide-react";
-import { Card, Chip, Link as HeroLink, Table } from "@heroui/react";
+import { Card, Chip, Link as HeroLink } from "@heroui/react";
 
 import {
   AdminTableCard,
@@ -15,17 +15,13 @@ import {
   RetailerCommissionOverridesTable,
   type RetailerCommissionRuleRow,
 } from "@/components/admin/retailer-commission-overrides-table";
-import { Money } from "@/components/money";
 import { StatCard } from "@/components/admin/stat-card";
-import { TransactionStatusChip } from "@/components/admin/transaction-status-chip";
 import { AccountStatusChip } from "@/components/status-chip";
 import { ACCOUNT_STATUS_META } from "@repo/shared/status-machines";
+import { UserTransactionsTable } from "@/components/admin/user-transactions-table";
 import { apiGet } from "@/lib/api";
 import { formatInr } from "@/lib/format-money";
 import { getDisplayEmail, getDisplayPhone } from "@/lib/phone";
-import { formatRechargeProvider } from "@/lib/recharge-provider";
-import { transactionLabel } from "@/lib/transaction-label";
-import { formatTableDateTime } from "@/lib/utils";
 
 export default async function AdminUserDetailPage({
   params,
@@ -123,7 +119,7 @@ export default async function AdminUserDetailPage({
           value={formatInr(lifetimeEarnings, { fractionDigits: 2 })}
         />
         <StatCard
-          description={`All-time volume with ${transactionCount} transactions`}
+          description={`All-time volume with ${transactionCount.toLocaleString("en-IN")} ${transactionCount === 1 ? "transaction" : "transactions"}`}
           icon={ArrowRightLeft}
           title="Volume"
           value={formatInr(allTimeVolume)}
@@ -271,69 +267,7 @@ export default async function AdminUserDetailPage({
         {found.transactions.length === 0 ? (
           <AdminTableEmpty message="No transactions for this user yet." />
         ) : (
-          <Table>
-            <Table.ScrollContainer>
-              <Table.Content
-                aria-label="User transactions"
-                className="min-w-[720px]"
-              >
-                <Table.Header>
-                  <Table.Column isRowHeader>Date</Table.Column>
-                  <Table.Column>Type</Table.Column>
-                  <Table.Column>Amount</Table.Column>
-                  <Table.Column>API</Table.Column>
-                  <Table.Column>Status</Table.Column>
-                  <Table.Column>Reference</Table.Column>
-                </Table.Header>
-                <Table.Body>
-                  {found.transactions.map((tx) => {
-                    const label = transactionLabel(tx.operator, tx.targetPhone);
-
-                    return (
-                      <Table.Row key={tx.id} className="whitespace-nowrap">
-                        <Table.Cell className="whitespace-nowrap text-sm text-muted">
-                          {formatTableDateTime(tx.createdAt)}
-                        </Table.Cell>
-                        <Table.Cell className="max-w-[220px]">
-                          <span
-                            className="block truncate text-sm font-semibold"
-                            title={
-                              label.sub
-                                ? `${label.title} · ${label.sub}`
-                                : label.title
-                            }
-                          >
-                            {label.sub
-                              ? `${label.title} · ${label.sub}`
-                              : label.title}
-                          </span>
-                        </Table.Cell>
-                        <Table.Cell className="font-semibold">
-                          <Money amount={tx.amount} />
-                        </Table.Cell>
-                        <Table.Cell className="text-sm">
-                          {[
-                            "MANUAL_CREDIT",
-                            "MANUAL_DEBIT",
-                            "FUNDS_SENT",
-                            "FUNDS_RECEIVED",
-                          ].includes(tx.operator)
-                            ? "—"
-                            : formatRechargeProvider(tx.provider)}
-                        </Table.Cell>
-                        <Table.Cell>
-                          <TransactionStatusChip status={tx.status} />
-                        </Table.Cell>
-                        <Table.Cell className="font-mono text-xs text-muted">
-                          {tx.apiReferenceId ?? tx.id}
-                        </Table.Cell>
-                      </Table.Row>
-                    );
-                  })}
-                </Table.Body>
-              </Table.Content>
-            </Table.ScrollContainer>
-          </Table>
+          <UserTransactionsTable rows={found.transactions} />
         )}
       </AdminTableCard>
     </div>

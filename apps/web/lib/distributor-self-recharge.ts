@@ -16,7 +16,9 @@ export function distributorSelfYourCutInr(tx: AdminTransactionRow): number {
 }
 
 export function distributorLedgerActorLabel(
-  tx: Pick<AdminTransactionRow, "user" | "userRole" | "rechargerDistributorId">,
+  tx: Pick<AdminTransactionRow, "userRole" | "rechargerDistributorId"> & {
+    user: { name: string };
+  },
 ): string {
   return isDistributorSelfRecharge(tx) ? "You" : tx.user.name;
 }

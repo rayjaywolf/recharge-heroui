@@ -33,9 +33,9 @@ export function StatCard({
         ) : null}
       </Card.Header>
       <Card.Content className="pt-2">
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
           <p
-            className={`text-2xl font-semibold tracking-tight tabular-nums text-foreground ${highlight === "danger" ? "text-danger" : ""}`}
+            className={`text-2xl font-semibold tracking-tight whitespace-nowrap tabular-nums text-foreground ${highlight === "danger" ? "text-danger" : ""}`}
           >
             {value}
           </p>

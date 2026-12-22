@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Bricolage_Grotesque, Geist_Mono } from "next/font/google";
 import { Analytics } from "@vercel/analytics/next"
 
@@ -19,6 +19,9 @@ export const metadata: Metadata = {
   title: "Neo Charge",
   description: "Mobile recharge platform for retailers and distributors",
 };
+
+/** Browser bar colour on phones: the light --background, our default theme. */
+export const viewport: Viewport = { themeColor: "#f5fbfd" };
 
 export default function RootLayout({
   children,

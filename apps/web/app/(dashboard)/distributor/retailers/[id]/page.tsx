@@ -1,5 +1,5 @@
 import { ArrowLeft, ArrowRightLeft, ShieldAlert, Wallet } from "lucide-react";
-import { Card, Chip, Link as HeroLink, Table } from "@heroui/react";
+import { Card, Chip, Link as HeroLink } from "@heroui/react";
 
 import {
   AdminTableCard,
@@ -7,14 +7,11 @@ import {
 } from "@/components/admin/admin-table-card";
 import { DistributorFundForm } from "@/components/distributor/distributor-fund-form";
 import { retailerCanReceiveFunds } from "@/components/distributor/retailer-status-chip";
-import { Money } from "@/components/money";
 import { StatCard } from "@/components/admin/stat-card";
-import { TransactionStatusChip } from "@/components/admin/transaction-status-chip";
+import { RetailerTransactionsTable } from "@/components/distributor/retailer-transactions-table";
 import { apiGet } from "@/lib/api";
 import { formatInr } from "@/lib/format-money";
 import { getDisplayEmail, getDisplayPhone } from "@/lib/phone";
-import { transactionLabel } from "@/lib/transaction-label";
-import { formatTableDateTime } from "@/lib/utils";
 
 function retailerStatusLabel({
   accountStatus,
@@ -136,7 +133,7 @@ export default async function DistributorRetailerDetailPage({
           value={formatInr(Math.round(found.earnings))}
         />
         <StatCard
-          description={`All-time volume with ${transactionCount} transactions`}
+          description={`All-time volume with ${transactionCount.toLocaleString("en-IN")} ${transactionCount === 1 ? "transaction" : "transactions"}`}
           icon={ArrowRightLeft}
           title="Volume"
           value={formatInr(allTimeVolume)}
@@ -258,58 +255,7 @@ export default async function DistributorRetailerDetailPage({
         {found.transactions.length === 0 ? (
           <AdminTableEmpty message="No transactions for this retailer yet." />
         ) : (
-          <Table>
-            <Table.ScrollContainer>
-              <Table.Content
-                aria-label="Retailer transactions"
-                className="min-w-[720px]"
-              >
-                <Table.Header>
-                  <Table.Column isRowHeader>Date</Table.Column>
-                  <Table.Column>Type</Table.Column>
-                  <Table.Column>Amount</Table.Column>
-                  <Table.Column>Status</Table.Column>
-                  <Table.Column>Reference</Table.Column>
-                </Table.Header>
-                <Table.Body>
-                  {found.transactions.map((tx) => {
-                    const label = transactionLabel(tx.operator, tx.targetPhone);
-
-                    return (
-                      <Table.Row key={tx.id} className="whitespace-nowrap">
-                        <Table.Cell className="whitespace-nowrap text-sm text-muted">
-                          {formatTableDateTime(tx.createdAt)}
-                        </Table.Cell>
-                        <Table.Cell className="max-w-[220px]">
-                          <span
-                            className="block truncate text-sm font-semibold"
-                            title={
-                              label.sub
-                                ? `${label.title} · ${label.sub}`
-                                : label.title
-                            }
-                          >
-                            {label.sub
-                              ? `${label.title} · ${label.sub}`
-                              : label.title}
-                          </span>
-                        </Table.Cell>
-                        <Table.Cell className="font-semibold">
-                          <Money amount={tx.amount} />
-                        </Table.Cell>
-                        <Table.Cell>
-                          <TransactionStatusChip status={tx.status} />
-                        </Table.Cell>
-                        <Table.Cell className="font-mono text-xs text-muted">
-                          {tx.apiReferenceId ?? tx.id}
-                        </Table.Cell>
-                      </Table.Row>
-                    );
-                  })}
-                </Table.Body>
-              </Table.Content>
-            </Table.ScrollContainer>
-          </Table>
+          <RetailerTransactionsTable rows={found.transactions} />
         )}
       </AdminTableCard>
     </div>
