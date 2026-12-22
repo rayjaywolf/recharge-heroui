@@ -45,6 +45,15 @@ const devAllowedHosts = [
 
 const isProduction = process.env.NODE_ENV === "production";
 
+/** Local machines and LAN devices. Never trusted in production. */
+const devTrustedOrigins = [
+  "http://localhost:*",
+  "http://127.0.0.1:*",
+  "http://10.0.2.2:*",
+  "http://192.168.*.*:*",
+  "http://10.*.*.*:*",
+];
+
 /**
  * Pin the cookie security flag instead of inferring it from each instance's
  * baseURL. The Koyeb API (sets the cookie) and the Vercel web app (reads it via
@@ -80,15 +89,7 @@ export const auth = betterAuth({
     },
   }),
   trustedOrigins: [
-    "http://localhost:3000",
-    "http://localhost:3001",
-    "http://127.0.0.1:3001",
-    "http://10.0.2.2:3001",
-    "http://localhost:*",
-    "http://127.0.0.1:*",
-    "http://10.0.2.2:*",
-    "http://192.168.*.*:*",
-    "http://10.*.*.*:*",
+    ...(isProduction ? [] : devTrustedOrigins),
     apiOrigin,
     webOrigin,
     ...extraTrustedOrigins,

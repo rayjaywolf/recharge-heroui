@@ -1,9 +1,11 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { and, count, eq, isNull } from "drizzle-orm";
 import { db, dispute, fundRequest, transaction, user } from "@repo/db";
 import { auth } from "@repo/server/auth";
+import { createAttemptLimiter } from "@repo/server/attempt-limiter";
 import {
   ensureUserMpinBackfill,
+  MPIN_LOCKED_ERROR,
   setUserMpin,
   verifyUserMpin,
 } from "@repo/server/mpin";
@@ -28,6 +30,40 @@ import { requireSession, type AppVariables } from "../middleware";
 
 export const authRoutes = new Hono<{ Variables: AppVariables }>();
 
+const HOUR_MS = 60 * 60 * 1000;
+
+/**
+ * Aadhaar and PAN checks work without signing in, cost money per call, and text
+ * a real person's phone. Limits are generous because mobile users share IPs.
+ */
+const kycByIp = createAttemptLimiter({ max: 30, windowMs: HOUR_MS });
+const aadhaarOtpByNumber = createAttemptLimiter({ max: 5, windowMs: HOUR_MS });
+const aadhaarVerifyByNumber = createAttemptLimiter({ max: 10, windowMs: HOUR_MS });
+const passwordByUser = createAttemptLimiter({ max: 5, windowMs: 15 * 60 * 1000 });
+
+const TOO_MANY_KYC_ERROR = "Too many attempts. Please try again in an hour.";
+
+/** Caddy replaces X-Forwarded-For with the real client address. */
+function clientIp(c: Context): string {
+  return c.req.header("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
+}
+
+/**
+ * The only Better Auth endpoints the web and mobile apps use. Everything else
+ * is closed: /sign-up/email skips the Aadhaar and PAN checks, /update-user lets
+ * people change their own distributor or KYC numbers, and the phone OTP
+ * endpoints can sign someone in although no SMS provider is set up.
+ */
+const PUBLIC_AUTH_PATHS = new Set([
+  "/api/auth/get-session",
+  "/api/auth/sign-in/email",
+  "/api/auth/sign-in/phone-number",
+  "/api/auth/sign-out",
+  "/api/auth/change-password",
+  "/api/auth/ok",
+  "/api/auth/error",
+]);
+
 authRoutes.post("/api/auth/aadhaar/send-otp", async (c) => {
   try {
     const body = await c.req.json();
@@ -35,6 +71,10 @@ authRoutes.post("/api/auth/aadhaar/send-otp", async (c) => {
 
     if (!aadharNumber || !/^\d{12}$/.test(aadharNumber)) {
       return c.json({ error: "Aadhaar number must be exactly 12 numeric digits." }, 400);
+    }
+
+    if (!kycByIp.take(clientIp(c)) || !aadhaarOtpByNumber.take(aadharNumber)) {
+      return c.json({ error: TOO_MANY_KYC_ERROR }, 429);
     }
 
     const result = await verifyAadhaarNumber(aadharNumber);
@@ -70,6 +110,10 @@ authRoutes.post("/api/auth/aadhaar/verify-otp", async (c) => {
       return c.json({ error: "Reference ID is required. Please request a new OTP." }, 400);
     }
 
+    if (!aadhaarVerifyByNumber.take(aadharNumber)) {
+      return c.json({ error: TOO_MANY_KYC_ERROR }, 429);
+    }
+
     const result = await submitAadhaarOtp({
       aadhaarId: aadharNumber,
       otp,
@@ -100,6 +144,10 @@ authRoutes.post("/api/auth/pan/verify", async (c) => {
 
     if (!panNumber || !/^[A-Z]{5}\d{4}[A-Z]$/.test(panNumber)) {
       return c.json({ error: "PAN number must be a valid 10-digit format (e.g. ABCDE1234F)." }, 400);
+    }
+
+    if (!kycByIp.take(clientIp(c))) {
+      return c.json({ error: TOO_MANY_KYC_ERROR }, 429);
     }
 
     const result = await verifyPanNumber(panNumber);
@@ -202,6 +250,9 @@ authRoutes.on(["GET", "POST"], "/api/auth/*", async (c) => {
   const startedAt = Date.now();
   const url = new URL(c.req.url);
   const pathname = url.pathname;
+  if (!PUBLIC_AUTH_PATHS.has(pathname)) {
+    return c.json({ error: "Not found" }, 404);
+  }
   const detailed = shouldLogAuthDetails(pathname);
 
   const res = await auth.handler(c.req.raw);
@@ -275,8 +326,11 @@ authRoutes.post("/api/profile/verify-mpin", requireSession, async (c) => {
       return c.json({ error: "Valid 4-digit MPIN is required." }, 400);
     }
 
-    const mpinOk = await verifyUserMpin(session.user.id, mpin);
-    if (!mpinOk) {
+    const mpinResult = await verifyUserMpin(session.user.id, mpin);
+    if (mpinResult === "locked") {
+      return c.json({ error: MPIN_LOCKED_ERROR }, 429);
+    }
+    if (mpinResult !== "ok") {
       return c.json({ error: "Incorrect MPIN. Please try again." }, 401);
     }
 
@@ -305,6 +359,13 @@ authRoutes.post("/api/profile/set-mpin", requireSession, async (c) => {
       return c.json({ error: "MPIN must be exactly 4 digits." }, 400);
     }
 
+    if (!passwordByUser.take(session.user.id)) {
+      return c.json(
+        { error: "Too many attempts. Please try again in 15 minutes." },
+        429,
+      );
+    }
+
     const verify = await auth.api.verifyPassword({
       body: { password },
       headers: c.req.raw.headers,
@@ -314,6 +375,7 @@ authRoutes.post("/api/profile/set-mpin", requireSession, async (c) => {
       return c.json({ error: "Incorrect password." }, 401);
     }
 
+    passwordByUser.clear(session.user.id);
     await setUserMpin(session.user.id, mpin);
 
     return c.json({ success: true, message: "MPIN updated successfully." });

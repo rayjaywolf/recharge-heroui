@@ -65,3 +65,6 @@ docs
 .turbo/
 .freebuff/
 
+
+# Installed agent skills (links into .agents); listed in skills-lock.json
+.claude/skills

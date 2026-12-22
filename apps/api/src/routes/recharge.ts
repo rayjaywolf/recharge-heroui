@@ -15,6 +15,7 @@ import {
   validatePhoneNumber,
 } from "@repo/shared/phone";
 import { validateMpin } from "@repo/shared/mpin";
+import { checkA1TopupStatus } from "@repo/server/a1topup";
 import { decrementBalance } from "@repo/server/db-utils";
 import { resolveCommissionAmountsForUser } from "@repo/server/commission-margins";
 import { resolveDateRange } from "@repo/server/date-range";
@@ -44,7 +45,7 @@ import {
   isDuplicateRechargeExempt,
   istDayBounds,
 } from "@repo/server/duplicate-recharge";
-import { verifyUserMpin } from "@repo/server/mpin";
+import { MPIN_LOCKED_ERROR, verifyUserMpin } from "@repo/server/mpin";
 import { CIRCLES_BY_PROVIDER, getClientProviders } from "@repo/shared/recharge-config";
 import { isPlanapiConfigured } from "@repo/server/planapi";
 import { lookupMobileOperatorAndCircleCached } from "@repo/server/operator-lookup-cache";
@@ -397,12 +398,16 @@ rechargeRoutes.post("/api/recharge/sync-pending", requireSession, async (c) => {
   }
 });
 
-/** A1Topup callback: `?txid=<orderId>&status=Success|Failure&opid=<ref>` */
+/**
+ * A1Topup callback: `?txid=<orderId>&status=Success|Failure&opid=<ref>`
+ *
+ * The request is unsigned, so anyone can send it. Treat it only as a hint that
+ * the order changed and ask A1Topup for the real status. Trusting `status`
+ * would let a retailer refund their own pending recharge.
+ */
 rechargeRoutes.get("/api/recharge/a1topup/callback", async (c) => {
   try {
     const orderId = c.req.query("txid") || c.req.query("orderid");
-    const status = c.req.query("status");
-    const opid = c.req.query("opid");
 
     if (!orderId) {
       return c.text("Missing txid", 400);
@@ -424,12 +429,7 @@ rechargeRoutes.get("/api/recharge/a1topup/callback", async (c) => {
 
     const parsed = parseRechargeProviderResponse(
       "A1TOPUP",
-      {
-        status: status ?? undefined,
-        opid: opid ?? undefined,
-        txid: orderId,
-        orderid: orderId,
-      },
+      await checkA1TopupStatus(found.id),
       found.id,
     );
 
@@ -466,8 +466,11 @@ rechargeRoutes.post("/api/recharge", requireSession, async (c) => {
         return c.json({ error: "Valid 4-digit MPIN is required." }, 400);
       }
 
-      const mpinOk = await verifyUserMpin(session.user.id, String(mpin));
-      if (!mpinOk) {
+      const mpinResult = await verifyUserMpin(session.user.id, String(mpin));
+      if (mpinResult === "locked") {
+        return c.json({ error: MPIN_LOCKED_ERROR }, 429);
+      }
+      if (mpinResult !== "ok") {
         return c.json(
           { error: "Incorrect MPIN. Please try again." },
           401,

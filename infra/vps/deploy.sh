@@ -29,15 +29,21 @@ retire() {
   fi
 }
 
+# Provenance adds a timestamp, which would make unchanged images look new.
 build() {
-  docker build --progress plain -t neocharge-api:live -f Dockerfile . >> "$LOG" 2>&1 &&
-    docker build --progress plain -t neocharge-web:live -f infra/vps/web.Dockerfile . >> "$LOG" 2>&1
+  docker build --provenance=false --progress plain -t neocharge-api:live -f Dockerfile . >> "$LOG" 2>&1 &&
+    docker build --provenance=false --progress plain -t neocharge-web:live -f infra/vps/web.Dockerfile . >> "$LOG" 2>&1
 }
 
 # swap <api|web> <health path>: start the idle colour, then retire the live one.
 swap() {
   local app=$1 health=$2 live next
   if is_live "vps-$app-blue-1"; then live=blue next=green; else live=green next=blue; fi
+  if ! $restart_all && is_live "vps-$app-$live-1" &&
+    [ "$(docker inspect -f '{{.Image}}' "vps-$app-$live-1")" = "$(docker image inspect -f '{{.Id}}' "neocharge-$app:live")" ]; then
+    log "Nothing changed in $app, leaving it running"
+    return 0
+  fi
   if exists "vps-$app-$next-1"; then
     docker stop -t 900 "vps-$app-$next-1" > /dev/null
   fi
@@ -65,6 +71,9 @@ fi
 previous="$(git rev-parse HEAD)"
 git reset --quiet --hard origin/main
 changed="$(git diff --name-only "$previous" HEAD)"
+# Settings outside the images changed, or someone asked for it.
+restart_all=false
+if [ "${1:-}" = "--force" ] || grep -q "^infra/vps/docker-compose.yaml$" <<< "$changed"; then restart_all=true; fi
 commit="$(git log -1 --format='%h "%s" by %an')"
 started=$(date +%s)
 log "DEPLOY STARTED $commit"

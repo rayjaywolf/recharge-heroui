@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./attempt-limiter": "./src/attempt-limiter.ts",
     "./auth": "./src/auth.ts",
     "./env-validation": "./src/env-validation.ts",
     "./db-utils": "./src/db-utils.ts",

@@ -381,8 +381,15 @@ export async function submitAadhaarOtp(params: {
   };
 }
 
+/** Signs the Aadhaar / PAN tokens. No fallback: a known secret makes them forgeable. */
+function verificationSecret(): string {
+  const secret = process.env.BETTER_AUTH_SECRET;
+  if (!secret) throw new Error("BETTER_AUTH_SECRET is not set.");
+  return secret;
+}
+
 export function generateAadhaarVerificationToken(aadhaarNumber: string): string {
-  const secret = process.env.BETTER_AUTH_SECRET || "default_secret";
+  const secret = verificationSecret();
   const expiresAt = Date.now() + 15 * 60 * 1000; // 15 minutes validity
   const data = `${aadhaarNumber}:${expiresAt}`;
   const signature = createHmac("sha256", secret).update(data).digest("hex");
@@ -398,7 +405,7 @@ export function verifyAadhaarVerificationToken(
     if (num !== aadhaarNumber) return false;
     const expiresAt = Number(expiresAtStr);
     if (Date.now() > expiresAt) return false;
-    const secret = process.env.BETTER_AUTH_SECRET || "default_secret";
+    const secret = verificationSecret();
     const data = `${aadhaarNumber}:${expiresAt}`;
     const expectedSignature = createHmac("sha256", secret).update(data).digest("hex");
     return expectedSignature === signature;
@@ -479,7 +486,7 @@ export async function verifyPanNumber(
 }
 
 export function generatePanVerificationToken(panNumber: string): string {
-  const secret = process.env.BETTER_AUTH_SECRET || "default_secret";
+  const secret = verificationSecret();
   const expiresAt = Date.now() + 15 * 60 * 1000; // 15 minutes validity
   const cleanPan = panNumber.replace(/\s+/g, "").toUpperCase();
   const data = `${cleanPan}:${expiresAt}`;
@@ -497,7 +504,7 @@ export function verifyPanVerificationToken(
     if (num !== cleanPan) return false;
     const expiresAt = Number(expiresAtStr);
     if (Date.now() > expiresAt) return false;
-    const secret = process.env.BETTER_AUTH_SECRET || "default_secret";
+    const secret = verificationSecret();
     const data = `${cleanPan}:${expiresAt}`;
     const expectedSignature = createHmac("sha256", secret).update(data).digest("hex");
     return expectedSignature === signature;
