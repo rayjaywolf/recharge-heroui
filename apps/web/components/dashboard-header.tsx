@@ -1,8 +1,9 @@
 "use client";
 
+import { Suspense, use } from "react";
 import { Menu, Wallet } from "lucide-react";
 import Link from "next/link";
-import { Button, Chip, Header } from "@heroui/react";
+import { Button, Chip, Header, Skeleton } from "@heroui/react";
 import { Money } from "@/components/money";
 import { UserAvatar } from "@/components/user-avatar";
 import { SidebarPanelIcon } from "@/components/sidebar-panel-icon";
@@ -18,7 +19,7 @@ type DashboardHeaderProps = {
   userImage: string;
   userRole: string;
   balance: number;
-  adminProviderBalance?: number | null;
+  adminProviderBalance?: Promise<number | null> | null;
   pendingApprovalsCount?: number;
   pendingSupportCount?: number;
   pendingFundRequestsCount?: number;
@@ -27,6 +28,24 @@ type DashboardHeaderProps = {
 
 function formatRole(role: string): string {
   return role.charAt(0) + role.slice(1).toLowerCase();
+}
+
+function AdminProviderBalance({
+  balance,
+}: {
+  balance: Promise<number | null> | null;
+}) {
+  const amount = balance ? use(balance) : null;
+  if (amount == null) {
+    return <span className="leading-none text-muted">--</span>;
+  }
+  return (
+    <Money
+      amount={amount}
+      className="leading-none text-accent-emphasis"
+      fractionDigits={2}
+    />
+  );
 }
 
 export function DashboardHeader({
@@ -93,15 +112,9 @@ export function DashboardHeader({
                   strokeWidth={2}
                   aria-hidden
                 />
-                {adminProviderBalance != null ? (
-                  <Money
-                    amount={adminProviderBalance}
-                    className="leading-none text-accent-emphasis"
-                    fractionDigits={2}
-                  />
-                ) : (
-                  <span className="leading-none text-muted">--</span>
-                )}
+                <Suspense fallback={<Skeleton className="h-4 w-16 rounded" />}>
+                  <AdminProviderBalance balance={adminProviderBalance} />
+                </Suspense>
               </Button>
             ) : (
               <Chip

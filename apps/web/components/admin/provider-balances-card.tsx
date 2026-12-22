@@ -1,5 +1,5 @@
 import { Wallet } from "lucide-react";
-import { Card } from "@heroui/react";
+import { Card, Skeleton } from "@heroui/react";
 
 import { amountClassName } from "@/lib/format-money";
 import {
@@ -53,6 +53,21 @@ export function ProviderBalancesCard({
               </p>
             </Card.Content>
           </Card>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function ProviderBalancesLoading() {
+  return (
+    <div aria-busy="true" className="space-y-3">
+      <h2 className="text-sm font-semibold text-foreground">
+        API wallet balances
+      </h2>
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        {Array.from({ length: 6 }, (_, index) => (
+          <Skeleton key={index} className="h-28 w-full rounded-2xl" />
         ))}
       </div>
     </div>

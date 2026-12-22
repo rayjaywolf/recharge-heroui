@@ -1,4 +1,9 @@
-import { ProviderBalancesCard } from "@/components/admin/provider-balances-card";
+import { Suspense } from "react";
+
+import {
+  ProviderBalancesCard,
+  ProviderBalancesLoading,
+} from "@/components/admin/provider-balances-card";
 import {
   OperatorProvidersTable,
   type OperatorProviderRow,
@@ -6,11 +11,15 @@ import {
 import { apiGet } from "@/lib/api";
 import { getAllProviderBalances } from "@/lib/provider-balances";
 
+/** Asks every outside provider, so it streams in after the rest of the page. */
+async function ProviderBalances() {
+  return <ProviderBalancesCard balances={await getAllProviderBalances()} />;
+}
+
 export default async function AdminApiPage() {
-  const [providerBalances, { rows }] = await Promise.all([
-    getAllProviderBalances(),
-    apiGet<{ rows: OperatorProviderRow[] }>("/api/web/admin/operator-providers"),
-  ]);
+  const { rows } = await apiGet<{ rows: OperatorProviderRow[] }>(
+    "/api/web/admin/operator-providers",
+  );
 
   return (
     <div className="space-y-6">
@@ -24,7 +33,9 @@ export default async function AdminApiPage() {
         </p>
       </div>
 
-      <ProviderBalancesCard balances={providerBalances} />
+      <Suspense fallback={<ProviderBalancesLoading />}>
+        <ProviderBalances />
+      </Suspense>
 
       <OperatorProvidersTable initialRows={rows} />
     </div>

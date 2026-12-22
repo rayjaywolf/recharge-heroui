@@ -16,7 +16,6 @@ export type DashboardBootstrap = {
     pendingFundRequestsCount: number;
     pendingSupportCount: number;
     mpinMustReset: boolean;
-    adminProviderBalance: number | null;
   };
 };
 
@@ -32,4 +31,16 @@ export async function getDashboardBootstrap(): Promise<DashboardBootstrap> {
   }
 
   return (await response.json()) as DashboardBootstrap;
+}
+
+/** Admin header balance. Never rejects, so the page renders without it. */
+export async function getAdminHeaderBalance(): Promise<number | null> {
+  try {
+    const response = await apiFetch("/api/admin/header-balance");
+    if (!response.ok) return null;
+    const payload = (await response.json()) as { balance: number | null };
+    return payload.balance;
+  } catch {
+    return null;
+  }
 }

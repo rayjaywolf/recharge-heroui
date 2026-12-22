@@ -12,7 +12,7 @@ type DashboardMainProps = {
   userImage: string;
   userRole: string;
   balance: number;
-  adminProviderBalance?: number | null;
+  adminProviderBalance?: Promise<number | null> | null;
   pendingApprovalsCount?: number;
   pendingSupportCount?: number;
   pendingFundRequestsCount?: number;

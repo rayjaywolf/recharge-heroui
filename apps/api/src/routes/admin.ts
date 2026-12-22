@@ -43,7 +43,10 @@ import {
 import { checkA1TopupStatus } from "@repo/server/a1topup";
 import { checkMRoboticsStatus } from "@repo/server/mrobotics";
 import { checkRoboticExchangeStatus } from "@repo/server/roboticexchange";
-import { getAllProviderBalances } from "@repo/server/provider-balances";
+import {
+  getAllProviderBalances,
+  getProviderBalance,
+} from "@repo/server/provider-balances";
 import {
   settlePendingTransaction,
   syncPendingRechargeTransactions,
@@ -77,6 +80,12 @@ adminRoutes.get("/api/admin/provider-balances", requireAdmin, async (c) => {
     console.error("Provider balances error:", error);
     return c.json({ error: "Failed to load provider balances." }, 500);
   }
+});
+
+/** RealRobo wallet balance shown in the admin header, or null if unavailable. */
+adminRoutes.get("/api/admin/header-balance", requireAdmin, async (c) => {
+  const realRobo = await getProviderBalance("REALROBO");
+  return c.json({ balance: realRobo.status === "ok" ? realRobo.balance : null });
 });
 
 adminRoutes.post("/api/admin/sync-pending", requireAdmin, async (c) => {

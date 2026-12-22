@@ -1,7 +1,10 @@
 import { redirect } from "next/navigation";
 
 import { DashboardShell } from "@/components/dashboard-shell";
-import { getDashboardBootstrap } from "@/lib/dashboard-bootstrap";
+import {
+  getAdminHeaderBalance,
+  getDashboardBootstrap,
+} from "@/lib/dashboard-bootstrap";
 
 export default async function DashboardLayout({
   children,
@@ -34,7 +37,10 @@ export default async function DashboardLayout({
 
   return (
     <DashboardShell
-      adminProviderBalance={ui.adminProviderBalance}
+      // Not awaited: it streams in after the page (asks an outside provider).
+      adminProviderBalance={
+        user.role === "ADMIN" ? getAdminHeaderBalance() : null
+      }
       balance={user.balance}
       pendingApprovalsCount={ui.pendingApprovalsCount}
       pendingSupportCount={ui.pendingSupportCount}

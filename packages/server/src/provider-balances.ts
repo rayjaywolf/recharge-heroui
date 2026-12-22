@@ -106,6 +106,26 @@ async function fetchMRoboticsBalance(): Promise<number> {
   );
 }
 
+/** Longest a dashboard waits for one provider. Recharges have their own timeouts. */
+const BALANCE_TIMEOUT_MS = 5000;
+
+async function withBalanceTimeout(request: Promise<number>): Promise<number> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([
+      request,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () => reject(new Error("Provider took too long to respond")),
+          BALANCE_TIMEOUT_MS,
+        );
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function getProviderBalance(
   provider: RechargeProvider
 ): Promise<ProviderBalanceResult> {
@@ -135,15 +155,15 @@ export async function getProviderBalance(
   try {
     let balance: number;
     if (provider === "REALROBO") {
-      balance = await fetchRealRoboBalance();
+      balance = await withBalanceTimeout(fetchRealRoboBalance());
     } else if (provider === "JIOPOSLITE") {
-      balance = await fetchJioPosLiteBalance();
+      balance = await withBalanceTimeout(fetchJioPosLiteBalance());
     } else if (provider === "ROBOTICEXCHANGE") {
-      balance = await fetchRoboticExchangeBalance();
+      balance = await withBalanceTimeout(fetchRoboticExchangeBalance());
     } else if (provider === "MROBOTICS") {
-      balance = await fetchMRoboticsBalance();
+      balance = await withBalanceTimeout(fetchMRoboticsBalance());
     } else {
-      balance = await fetchA1TopUpBalance();
+      balance = await withBalanceTimeout(fetchA1TopUpBalance());
     }
 
     return { id: provider, label, status: "ok", balance };
