@@ -23,7 +23,7 @@ import {
   verifyPanVerificationToken,
 } from "@repo/server/planapi";
 import { ensureUserAvatar } from "@repo/server/user-avatar";
-import { getAllProviderBalances } from "@repo/server/provider-balances";
+import { getProviderBalance } from "@repo/server/provider-balances";
 import { getUnreadNotificationCount } from "@repo/server/notifications";
 import { requireSession, type AppVariables } from "../middleware";
 
@@ -479,9 +479,8 @@ authRoutes.get("/api/dashboard/bootstrap", requireSession, async (c) => {
 
     let adminProviderBalance: number | null = null;
     if (found.role === "ADMIN") {
-      const balances = await getAllProviderBalances();
-      const realRobo = balances.find((row) => row.id === "REALROBO");
-      if (realRobo?.status === "ok" && realRobo.balance != null) {
+      const realRobo = await getProviderBalance("REALROBO");
+      if (realRobo.status === "ok" && realRobo.balance != null) {
         adminProviderBalance = realRobo.balance;
       }
     }

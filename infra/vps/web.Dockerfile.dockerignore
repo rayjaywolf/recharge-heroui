@@ -1,0 +1,17 @@
+# Used instead of the root .dockerignore when building web.Dockerfile.
+**/node_modules
+**/.next
+**/.turbo
+**/.DS_Store
+**/*.tsbuildinfo
+.git
+**/.env
+**/.env.*
+.vercel
+**/.vercel
+apps/api
+apps/web/recharge
+apps/web/generated
+retailer_recharge_app
+docs
+*.md

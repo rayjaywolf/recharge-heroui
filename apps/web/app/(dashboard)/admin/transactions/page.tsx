@@ -6,6 +6,7 @@ import { TablePagination } from "@/components/admin/table-pagination";
 import { TransactionsFilterBar } from "@/components/admin/transactions-filter-bar";
 import { TransactionsDownloadButton } from "@/components/admin/transactions-download-button";
 import { TransactionsTable } from "@/components/admin/transactions-table";
+import { toLedgerQueryString } from "@repo/shared/ledger-query-params";
 
 function pickSearchParams(
   resolved: { [key: string]: string | string[] | undefined },
@@ -29,11 +30,8 @@ export default async function AdminTransactionsPage({
 }) {
   const resolvedParams = await searchParams;
   const query = pickSearchParams(resolvedParams);
-  const [{ rows, type, status, sort, totalCount, page, pageSize }, exportData] =
-    await Promise.all([
-      fetchAdminTransactions(query, { paginate: true }),
-      fetchAdminTransactions(query, { exportAll: true }),
-    ]);
+  const { rows, type, status, sort, totalCount, page, pageSize } =
+    await fetchAdminTransactions(query, { paginate: true });
 
   const queryParams = searchParamsToQueryString({
     status: status !== "ALL" ? status : undefined,
@@ -58,7 +56,9 @@ export default async function AdminTransactionsPage({
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <LedgerRefreshPendingButton endpoint="/api/admin/sync-pending" />
-          <TransactionsDownloadButton data={exportData.rows} />
+          <TransactionsDownloadButton
+            exportPath={`/api/web/admin/transactions${toLedgerQueryString(query, { exportAll: true })}`}
+          />
         </div>
       </div>
 

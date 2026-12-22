@@ -33,6 +33,20 @@ services:
     <<: *api
     environment:
       PORT: "8081"
+  web-blue: &web
+    image: neocharge-web:live
+    profiles: [web]
+    restart: unless-stopped
+    network_mode: host
+    environment: &web-env
+      HOSTNAME: 127.0.0.1
+      API_URL: http://127.0.0.1:8070
+      PORT: "3000"
+  web-green:
+    <<: *web
+    environment:
+      <<: *web-env
+      PORT: "3001"
   dozzle:
     image: amir20/dozzle:latest
     restart: unless-stopped

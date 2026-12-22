@@ -1,27 +1,35 @@
 "use client";
 
+import { useState } from "react";
 import { Download } from "lucide-react";
-import { Button } from "@heroui/react";
+import { Button, toast } from "@heroui/react";
 
 import {
   exportDistributorLedgerTransactions,
   exportTransactions,
   type BaseTransactionData,
 } from "@/lib/excel-export";
+import { fetchExportRows } from "@/lib/export-rows";
 
 import type { AdminTransactionRow } from "@/components/admin/transactions-table";
 
 export function TransactionsDownloadButton({
   data,
+  exportPath,
   fileName,
   variant = "admin",
 }: {
-  data: AdminTransactionRow[];
+  /** Rows already on the page. Omit when `exportPath` is set. */
+  data?: AdminTransactionRow[];
+  /** API path that returns every matching row, fetched on click. */
+  exportPath?: string;
   fileName?: string;
   variant?: "admin" | "distributor" | "retailer";
 }) {
-  const handleDownload = () => {
-    const exportData: BaseTransactionData[] = data.map((tx) => ({
+  const [isLoading, setIsLoading] = useState(false);
+
+  const download = (rows: AdminTransactionRow[]) => {
+    const exportData: BaseTransactionData[] = rows.map((tx) => ({
       id: tx.id,
       createdAt: tx.createdAt,
       amount: tx.amount,
@@ -49,15 +57,31 @@ export function TransactionsDownloadButton({
     }
   };
 
+  const handleDownload = async () => {
+    setIsLoading(true);
+    try {
+      download(
+        exportPath ? await fetchExportRows<AdminTransactionRow>(exportPath) : (data ?? []),
+      );
+    } catch (error) {
+      toast(error instanceof Error ? error.message : "Failed to download.", {
+        variant: "danger",
+      });
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
   return (
     <Button
       className="gap-2"
+      isDisabled={isLoading}
       size="sm"
       variant="secondary"
       onPress={handleDownload}
     >
       <Download className="size-4" aria-hidden />
-      Download Excel
+      {isLoading ? "Preparing…" : "Download Excel"}
     </Button>
   );
 }

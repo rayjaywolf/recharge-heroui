@@ -6,6 +6,7 @@ import { TransactionsFilterBar } from "@/components/admin/transactions-filter-ba
 import { TransactionsDownloadButton } from "@/components/admin/transactions-download-button";
 import { LedgerRefreshPendingButton } from "@/components/distributor/ledger-refresh-pending-button";
 import { RetailerLedgerTable } from "@/components/retailer/retailer-ledger-table";
+import { toLedgerQueryString } from "@repo/shared/ledger-query-params";
 
 function pickSearchParams(
   resolved: { [key: string]: string | string[] | undefined },
@@ -29,11 +30,8 @@ export default async function RetailerLedgerPage({
 }) {
   const resolvedParams = await searchParams;
   const query = pickSearchParams(resolvedParams);
-  const [{ rows, type, status, sort, totalCount, page }, exportData] =
-    await Promise.all([
-      fetchRetailerLedger(query, { paginate: true }),
-      fetchRetailerLedger(query, { exportAll: true }),
-    ]);
+  const { rows, type, status, sort, totalCount, page } =
+    await fetchRetailerLedger(query, { paginate: true });
 
   const queryParams = searchParamsToQueryString({
     status: status !== "ALL" ? status : undefined,
@@ -60,7 +58,7 @@ export default async function RetailerLedgerPage({
         <div className="flex flex-wrap items-center gap-2">
           <LedgerRefreshPendingButton />
           <TransactionsDownloadButton
-            data={exportData.rows}
+            exportPath={`/api/web/retailer/ledger${toLedgerQueryString(query, { exportAll: true })}`}
             fileName="retailer-ledger"
             variant="retailer"
           />

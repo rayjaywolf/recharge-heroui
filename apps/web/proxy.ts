@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { betterFetch } from "@better-fetch/fetch";
 
-import type { AuthGetSessionResponse } from "@/lib/auth-session";
+import type { CurrentUser } from "@/lib/api";
 import { getDashboardPath } from "@/lib/dashboard-path";
 
 function proxyApiToBackend(request: NextRequest) {
@@ -29,20 +29,28 @@ function proxyApiToBackend(request: NextRequest) {
   return NextResponse.rewrite(target, { request: { headers } });
 }
 
-async function fetchAuthSession(
+/**
+ * Asks the API directly instead of going back out through our own public URL.
+ * Uses /api/web/me rather than /api/auth/get-session because Better Auth rate
+ * limits the latter per IP, and every visitor shares this server's IP here.
+ */
+async function fetchCurrentUser(
   request: NextRequest,
-): Promise<AuthGetSessionResponse> {
-  const { data } = await betterFetch<AuthGetSessionResponse>(
-    "/api/auth/get-session",
+): Promise<CurrentUser | null> {
+  const apiBase = process.env.API_URL?.replace(/\/$/, "");
+  if (!apiBase) return null;
+
+  const { data } = await betterFetch<{ user: CurrentUser | null }>(
+    "/api/web/me",
     {
-      baseURL: request.nextUrl.origin,
+      baseURL: apiBase,
       headers: {
         cookie: request.headers.get("cookie") || "",
       },
     },
   );
 
-  return data ?? null;
+  return data?.user ?? null;
 }
 
 export async function proxy(request: NextRequest) {
@@ -52,10 +60,10 @@ export async function proxy(request: NextRequest) {
     return proxyApiToBackend(request);
   }
 
-  const authSession = await fetchAuthSession(request);
+  const currentUser = await fetchCurrentUser(request);
 
   if (pathname === "/") {
-    const role = authSession?.user?.role;
+    const role = currentUser?.role;
     if (role) {
       return NextResponse.redirect(
         new URL(getDashboardPath(role), request.url),
@@ -73,15 +81,11 @@ export async function proxy(request: NextRequest) {
     return NextResponse.next();
   }
 
-  if (!authSession?.user) {
+  if (!currentUser) {
     return NextResponse.redirect(new URL("/login", request.url));
   }
 
-  const role = authSession.user.role as string | undefined;
-
-  if (!role) {
-    return NextResponse.redirect(new URL("/login", request.url));
-  }
+  const { role } = currentUser;
 
   if (role === "RETAILER") {
     if (pathname.startsWith("/admin") || pathname.startsWith("/distributor")) {

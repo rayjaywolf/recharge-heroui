@@ -14,6 +14,7 @@ import {
 } from "@/lib/table-pagination";
 
 import { TablePagination } from "@/components/admin/table-pagination";
+import { toLedgerQueryString } from "@repo/shared/ledger-query-params";
 
 function pickSearchParams(
   resolved: { [key: string]: string | string[] | undefined },
@@ -36,10 +37,9 @@ export default async function AdminEarningsPage({
 }) {
   const resolvedParams = await searchParams;
   const query = pickSearchParams(resolvedParams);
-  const [{ rows, status, sort, totalCount, page, pageSize }, exportData, stats] =
+  const [{ rows, status, sort, totalCount, page, pageSize }, stats] =
     await Promise.all([
       fetchAdminEarnings(query, { paginate: true }),
-      fetchAdminEarnings(query, { exportAll: true }),
       fetchAdminEarningsStats(),
     ]);
 
@@ -114,7 +114,11 @@ export default async function AdminEarningsPage({
             ? `Showing ${start}–${end} of ${totalCount} matching transactions.`
             : "Adjust filters to find earning transactions."
         }
-        headerAction={<EarningsDownloadButton data={exportData.rows} />}
+        headerAction={
+          <EarningsDownloadButton
+            exportPath={`/api/web/admin/earnings${toLedgerQueryString(query, { exportAll: true })}`}
+          />
+        }
         title="Earnings ledger"
       >
         <AdminEarningsTable rows={rows} />

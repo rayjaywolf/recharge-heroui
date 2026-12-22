@@ -8,6 +8,9 @@ const monorepoRoot = path.join(
 );
 
 const nextConfig: NextConfig = {
+  // Self-contained server for the VPS image (infra/vps/web.Dockerfile).
+  output: "standalone",
+  outputFileTracingRoot: monorepoRoot,
   turbopack: {
     root: monorepoRoot,
   },

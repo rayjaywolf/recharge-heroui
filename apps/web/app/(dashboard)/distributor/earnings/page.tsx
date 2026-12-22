@@ -19,6 +19,7 @@ import { operatorLabel } from "@/lib/transaction-label";
 import { formatTableDateTime } from "@/lib/utils";
 
 import { TablePagination } from "@/components/admin/table-pagination";
+import { toLedgerQueryString } from "@repo/shared/ledger-query-params";
 
 function pickSearchParams(
   resolved: { [key: string]: string | string[] | undefined },
@@ -41,11 +42,8 @@ export default async function DistributorEarningsPage({
 }) {
   const resolvedParams = await searchParams;
   const query = pickSearchParams(resolvedParams);
-  const [{ rows, status, sort, stats, totalCount, page, pageSize }, exportData] =
-    await Promise.all([
-      fetchDistributorEarnings(query, { paginate: true }),
-      fetchDistributorEarnings(query, { exportAll: true }),
-    ]);
+  const { rows, status, sort, stats, totalCount, page, pageSize } =
+    await fetchDistributorEarnings(query, { paginate: true });
 
   const queryParams = searchParamsToQueryString({
     status: status !== "ALL" ? status : undefined,
@@ -111,7 +109,7 @@ export default async function DistributorEarningsPage({
         }
         headerAction={
           <EarningsDownloadButton
-            data={exportData.rows}
+            exportPath={`/api/web/distributor/earnings${toLedgerQueryString(query, { exportAll: true })}`}
             fileName="distributor-earnings"
             variant="distributor"
           />

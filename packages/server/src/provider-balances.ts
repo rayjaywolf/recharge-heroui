@@ -106,7 +106,7 @@ async function fetchMRoboticsBalance(): Promise<number> {
   );
 }
 
-async function fetchProviderBalance(
+export async function getProviderBalance(
   provider: RechargeProvider
 ): Promise<ProviderBalanceResult> {
   const label = PROVIDER_LABELS[provider];
@@ -162,7 +162,7 @@ async function fetchProviderBalance(
 
 export async function getAllProviderBalances(): Promise<ProviderBalanceResult[]> {
   return Promise.all(
-    DISPLAY_ORDER.map((provider) => fetchProviderBalance(provider))
+    DISPLAY_ORDER.map((provider) => getProviderBalance(provider))
   );
 }
 
